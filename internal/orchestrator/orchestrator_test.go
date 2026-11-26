@@ -103,7 +103,7 @@ type fakeHost struct {
 	revoked   []string
 	unbounded int // RevokeRepoCredentials calls without deadline
 	// heldLock, when set, reports whether a revoke ran under the completion lock.
-	heldLock func() bool
+	heldLock  func() bool
 	underLock int
 	prs       []*pluginv1.OpenPullRequestRequest
 	prErr     error
