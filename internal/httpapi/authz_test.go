@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 const otherTenantBody = `{"slug":"other","displayName":"Other","trackerAdapter":"linear","codeHostAdapter":"github"}`
@@ -47,6 +49,12 @@ func TestTenantAdminScope(t *testing.T) {
 		t.Fatal(profile.Code, profile.Body.String())
 	}
 	pid := decode(t, profile)["id"].(string)
+	otherProfile := instance.do("POST", "/api/v1/tenants/other/profiles", profileBody)
+	if otherProfile.Code != http.StatusCreated {
+		t.Fatal(otherProfile.Code, otherProfile.Body.String())
+	}
+	opid := decode(t, otherProfile)["id"].(string)
+	anyID := uuid.NewString()
 	const adaptersKept = `{"displayName":"Renamed","trackerAdapter":"linear","codeHostAdapter":"github"}`
 	cases := []struct {
 		name, method, path, body string
@@ -73,6 +81,18 @@ func TestTenantAdminScope(t *testing.T) {
 		{"other form", "GET", "/api/v1/tenants/other/connections/github/form", "", 404},
 		{"other form connect", "POST", "/api/v1/tenants/other/connections/github/form", `{"fields":{}}`, 404},
 		{"other authorize", "POST", "/api/v1/tenants/other/connections/linear/authorize", "", 404},
+		{"other profile create", "POST", "/api/v1/tenants/other/profiles", profileBody, 404},
+		{"other profile", "GET", "/api/v1/tenants/other/profiles/" + opid, "", 404},
+		{"other profile update", "PUT", "/api/v1/tenants/other/profiles/" + opid, profileBody, 404},
+		{"other profile delete", "DELETE", "/api/v1/tenants/other/profiles/" + opid, "", 404},
+		{"other profile via own tenant", "GET", "/api/v1/tenants/acme/profiles/" + opid, "", 404},
+		{"other project", "GET", "/api/v1/tenants/other/projects/" + anyID, "", 404},
+		{"other project update", "PUT", "/api/v1/tenants/other/projects/" + anyID, projectBody(pid, "o/x"), 404},
+		{"other project delete", "DELETE", "/api/v1/tenants/other/projects/" + anyID, "", 404},
+		{"other runs", "GET", "/api/v1/tenants/other/projects/" + anyID + "/runs", "", 404},
+		{"other run", "GET", "/api/v1/tenants/other/projects/" + anyID + "/runs/" + anyID, "", 404},
+		{"other connection", "GET", "/api/v1/tenants/other/connections/" + anyID, "", 404},
+		{"other connection delete", "DELETE", "/api/v1/tenants/other/connections/" + anyID, "", 404},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
