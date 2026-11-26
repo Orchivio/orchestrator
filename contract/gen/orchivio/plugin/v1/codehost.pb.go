@@ -412,7 +412,7 @@ type StreamCodeHostEventsRequest struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	Repos               []string               `protobuf:"bytes,1,rep,name=repos,proto3" json:"repos,omitempty"` // full paths
 	Credentials         []*Credential          `protobuf:"bytes,2,rep,name=credentials,proto3" json:"credentials,omitempty"`
-	PollIntervalSeconds int32                  `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"` // 0 = adapter default
+	PollIntervalSeconds uint32                 `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"` // 0 = adapter default
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -461,7 +461,7 @@ func (x *StreamCodeHostEventsRequest) GetCredentials() []*Credential {
 	return nil
 }
 
-func (x *StreamCodeHostEventsRequest) GetPollIntervalSeconds() int32 {
+func (x *StreamCodeHostEventsRequest) GetPollIntervalSeconds() uint32 {
 	if x != nil {
 		return x.PollIntervalSeconds
 	}
@@ -750,7 +750,7 @@ const file_orchivio_plugin_v1_codehost_proto_rawDesc = "" +
 	"\x1bStreamCodeHostEventsRequest\x12\x14\n" +
 	"\x05repos\x18\x01 \x03(\tR\x05repos\x12@\n" +
 	"\vcredentials\x18\x02 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\x122\n" +
-	"\x15poll_interval_seconds\x18\x03 \x01(\x05R\x13pollIntervalSeconds\"u\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"u\n" +
 	"\x17CodeHostWebhookResponse\x129\n" +
 	"\x06events\x18\x01 \x03(\v2!.orchivio.plugin.v1.CodeHostEventR\x06events\x12\x1f\n" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +

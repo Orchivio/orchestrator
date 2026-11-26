@@ -59,7 +59,7 @@ message PullRequest {
 message StreamCodeHostEventsRequest {
   repeated string repos = 1; // full paths
   repeated Credential credentials = 2;
-  int32 poll_interval_seconds = 3; // 0 = adapter default
+  uint32 poll_interval_seconds = 3; // 0 = adapter default
 }
 
 message CodeHostWebhookResponse {

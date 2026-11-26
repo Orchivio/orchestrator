@@ -77,7 +77,7 @@ type StreamEventsRequest struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	ProjectKeys         []string               `protobuf:"bytes,1,rep,name=project_keys,json=projectKeys,proto3" json:"project_keys,omitempty"` // tracker keys (Linear team keys) to watch; empty = invalid
 	Credential          *Credential            `protobuf:"bytes,2,opt,name=credential,proto3" json:"credential,omitempty"`
-	PollIntervalSeconds int32                  `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"` // 0 = adapter default
+	PollIntervalSeconds uint32                 `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"` // 0 = adapter default
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -126,7 +126,7 @@ func (x *StreamEventsRequest) GetCredential() *Credential {
 	return nil
 }
 
-func (x *StreamEventsRequest) GetPollIntervalSeconds() int32 {
+func (x *StreamEventsRequest) GetPollIntervalSeconds() uint32 {
 	if x != nil {
 		return x.PollIntervalSeconds
 	}
@@ -631,7 +631,7 @@ const file_orchivio_plugin_v1_tracker_proto_rawDesc = "" +
 	"\n" +
 	"credential\x18\x02 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
 	"credential\x122\n" +
-	"\x15poll_interval_seconds\x18\x03 \x01(\x05R\x13pollIntervalSeconds\"s\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"s\n" +
 	"\x16TrackerWebhookResponse\x128\n" +
 	"\x06events\x18\x01 \x03(\v2 .orchivio.plugin.v1.TrackerEventR\x06events\x12\x1f\n" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +

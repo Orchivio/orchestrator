@@ -23,7 +23,7 @@ service TrackerAdapter {
 message StreamEventsRequest {
   repeated string project_keys = 1; // tracker keys (Linear team keys) to watch; empty = invalid
   Credential credential = 2;
-  int32 poll_interval_seconds = 3; // 0 = adapter default
+  uint32 poll_interval_seconds = 3; // 0 = adapter default
 }
 
 message TrackerWebhookResponse {
