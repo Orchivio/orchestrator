@@ -14,6 +14,7 @@ service WorkerService {
   rpc LeaseRun(LeaseRunRequest) returns (LeaseRunResponse);
   rpc ReportEvents(stream ReportEventsRequest) returns (ReportEventsResponse);
   rpc GetRepoCredentials(GetRepoCredentialsRequest) returns (orchivio.plugin.v1.RepoCredentials);
+  rpc GetRouteCredentials(GetRouteCredentialsRequest) returns (GetRouteCredentialsResponse);
   rpc CompleteRun(CompleteRunRequest) returns (CompleteRunResponse);
 }
 
@@ -21,6 +22,7 @@ message RegisterRequest {
   string worker_id = 1;
   string contract_version = 2; // "worker.v1"
   int32 capacity = 3;
+  repeated string features = 4;
 }
 
 message RegisterResponse {}
@@ -47,6 +49,15 @@ message RunAssignment {
   google.protobuf.Timestamp lease_until = 10;
   string ticket_ref = 11;
   string ticket_title = 12;
+  string sandbox_image = 13;
+  repeated string egress = 14; // allowed host:port destinations
+  repeated Route routes = 15;
+}
+
+message Route {
+  string name = 1;
+  string url = 2;
+  bool has_auth = 3;
 }
 
 message Repo {
@@ -86,3 +97,20 @@ message CompleteRunRequest {
 }
 
 message CompleteRunResponse {}
+
+message GetRouteCredentialsRequest {
+  string run_id = 1;
+  string worker_id = 2;
+}
+
+message GetRouteCredentialsResponse {
+  repeated RouteCredential credentials = 1;
+}
+
+message RouteCredential {
+  string name = 1;
+  string type = 2;
+  string username = 3;
+  string header_name = 4;
+  string secret = 5;
+}

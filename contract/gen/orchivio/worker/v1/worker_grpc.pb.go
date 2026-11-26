@@ -20,11 +20,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	WorkerService_Register_FullMethodName           = "/orchivio.worker.v1.WorkerService/Register"
-	WorkerService_LeaseRun_FullMethodName           = "/orchivio.worker.v1.WorkerService/LeaseRun"
-	WorkerService_ReportEvents_FullMethodName       = "/orchivio.worker.v1.WorkerService/ReportEvents"
-	WorkerService_GetRepoCredentials_FullMethodName = "/orchivio.worker.v1.WorkerService/GetRepoCredentials"
-	WorkerService_CompleteRun_FullMethodName        = "/orchivio.worker.v1.WorkerService/CompleteRun"
+	WorkerService_Register_FullMethodName            = "/orchivio.worker.v1.WorkerService/Register"
+	WorkerService_LeaseRun_FullMethodName            = "/orchivio.worker.v1.WorkerService/LeaseRun"
+	WorkerService_ReportEvents_FullMethodName        = "/orchivio.worker.v1.WorkerService/ReportEvents"
+	WorkerService_GetRepoCredentials_FullMethodName  = "/orchivio.worker.v1.WorkerService/GetRepoCredentials"
+	WorkerService_GetRouteCredentials_FullMethodName = "/orchivio.worker.v1.WorkerService/GetRouteCredentials"
+	WorkerService_CompleteRun_FullMethodName         = "/orchivio.worker.v1.WorkerService/CompleteRun"
 )
 
 // WorkerServiceClient is the client API for WorkerService service.
@@ -35,6 +36,7 @@ type WorkerServiceClient interface {
 	LeaseRun(ctx context.Context, in *LeaseRunRequest, opts ...grpc.CallOption) (*LeaseRunResponse, error)
 	ReportEvents(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ReportEventsRequest, ReportEventsResponse], error)
 	GetRepoCredentials(ctx context.Context, in *GetRepoCredentialsRequest, opts ...grpc.CallOption) (*v1.RepoCredentials, error)
+	GetRouteCredentials(ctx context.Context, in *GetRouteCredentialsRequest, opts ...grpc.CallOption) (*GetRouteCredentialsResponse, error)
 	CompleteRun(ctx context.Context, in *CompleteRunRequest, opts ...grpc.CallOption) (*CompleteRunResponse, error)
 }
 
@@ -89,6 +91,16 @@ func (c *workerServiceClient) GetRepoCredentials(ctx context.Context, in *GetRep
 	return out, nil
 }
 
+func (c *workerServiceClient) GetRouteCredentials(ctx context.Context, in *GetRouteCredentialsRequest, opts ...grpc.CallOption) (*GetRouteCredentialsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRouteCredentialsResponse)
+	err := c.cc.Invoke(ctx, WorkerService_GetRouteCredentials_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *workerServiceClient) CompleteRun(ctx context.Context, in *CompleteRunRequest, opts ...grpc.CallOption) (*CompleteRunResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CompleteRunResponse)
@@ -107,6 +119,7 @@ type WorkerServiceServer interface {
 	LeaseRun(context.Context, *LeaseRunRequest) (*LeaseRunResponse, error)
 	ReportEvents(grpc.ClientStreamingServer[ReportEventsRequest, ReportEventsResponse]) error
 	GetRepoCredentials(context.Context, *GetRepoCredentialsRequest) (*v1.RepoCredentials, error)
+	GetRouteCredentials(context.Context, *GetRouteCredentialsRequest) (*GetRouteCredentialsResponse, error)
 	CompleteRun(context.Context, *CompleteRunRequest) (*CompleteRunResponse, error)
 	mustEmbedUnimplementedWorkerServiceServer()
 }
@@ -129,6 +142,9 @@ func (UnimplementedWorkerServiceServer) ReportEvents(grpc.ClientStreamingServer[
 }
 func (UnimplementedWorkerServiceServer) GetRepoCredentials(context.Context, *GetRepoCredentialsRequest) (*v1.RepoCredentials, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetRepoCredentials not implemented")
+}
+func (UnimplementedWorkerServiceServer) GetRouteCredentials(context.Context, *GetRouteCredentialsRequest) (*GetRouteCredentialsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRouteCredentials not implemented")
 }
 func (UnimplementedWorkerServiceServer) CompleteRun(context.Context, *CompleteRunRequest) (*CompleteRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompleteRun not implemented")
@@ -215,6 +231,24 @@ func _WorkerService_GetRepoCredentials_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WorkerService_GetRouteCredentials_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRouteCredentialsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkerServiceServer).GetRouteCredentials(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkerService_GetRouteCredentials_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkerServiceServer).GetRouteCredentials(ctx, req.(*GetRouteCredentialsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _WorkerService_CompleteRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CompleteRunRequest)
 	if err := dec(in); err != nil {
@@ -251,6 +285,10 @@ var WorkerService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetRepoCredentials",
 			Handler:    _WorkerService_GetRepoCredentials_Handler,
+		},
+		{
+			MethodName: "GetRouteCredentials",
+			Handler:    _WorkerService_GetRouteCredentials_Handler,
 		},
 		{
 			MethodName: "CompleteRun",
