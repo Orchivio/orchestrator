@@ -228,6 +228,27 @@ func TestCancelRunIs202(t *testing.T) {
 	}
 }
 
+func TestCancelRunIsDetachedFromRequest(t *testing.T) {
+	e, a, _ := runsEnv(t)
+	run := e.addRun(a, "RES-1", "running", runsBase)
+	var cancelErr error
+	e.svc.OnCancelRun(func(ctx context.Context, _ *router.Run, _ string) error {
+		cancelErr = ctx.Err()
+		return nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, "POST", cancelPath(a, run.ID), nil)
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	rec := httptest.NewRecorder()
+
+	e.h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted || cancelErr != nil {
+		t.Fatal(rec.Code, rec.Body.String(), cancelErr)
+	}
+}
+
 func TestCancelFinishedRunIs409(t *testing.T) {
 	e, a, _ := runsEnv(t)
 	run := e.addRun(a, "RES-1", "succeeded", runsBase)

@@ -123,5 +123,7 @@ func (s *Service) CancelRun(ctx context.Context, tenant string, projectID, runID
 	if s.cancelRun == nil {
 		return fmt.Errorf("cancel run %s: %w", runID, errNoCanceller)
 	}
-	return s.cancelRun(ctx, &run, router.CancelByAPI)
+	// detached: a client hanging up must not stop the cancel between its
+	// store update and Finish
+	return s.cancelRun(context.WithoutCancel(ctx), &run, router.CancelByAPI)
 }
