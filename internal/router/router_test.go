@@ -687,6 +687,18 @@ func TestSlugFoldsAndCuts(t *testing.T) {
 	}
 }
 
+func TestSlugSeparatesAtDroppedNonASCII(t *testing.T) {
+	if got, want := Slug("café bar"), "caf-bar"; got != want {
+		t.Fatalf("Slug = %q, want %q", got, want)
+	}
+	if got, want := Slug("a\u007fb"), "a-b"; got != want {
+		t.Fatalf("Slug = %q, want %q", got, want)
+	}
+	if got, want := Slug("crème brûlée"), "cr-me-br-l-e"; got != want {
+		t.Fatalf("Slug = %q, want %q", got, want)
+	}
+}
+
 func withStatusMap(p *config.Project) {
 	p.StatusMap = map[string]string{StateRunning: "In Progress", StateSucceeded: "In Review"}
 }

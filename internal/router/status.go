@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 
@@ -25,7 +24,7 @@ const (
 var asciiFold = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
 
 // Slug turns a ticket title into a branch-name suffix: ASCII-folded, lower
-// case, [a-z0-9] runs joined by "-", at most maxSlugLen long. Empty when
+// case, runs of [a-z0-9] joined by "-" (every other character separates), at most maxSlugLen long. Empty when
 // nothing usable remains.
 func Slug(title string) string {
 	var b strings.Builder
@@ -38,7 +37,7 @@ func Slug(title string) string {
 			}
 			pendingDash = false
 			b.WriteRune(c)
-		case c < unicode.MaxASCII:
+		default: // any dropped character, ASCII or not, separates words
 			pendingDash = true
 		}
 	}
