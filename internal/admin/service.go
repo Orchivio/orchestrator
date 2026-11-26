@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/router"
 	"github.com/orchivio/orchestrator/internal/secretbox"
@@ -34,6 +35,7 @@ type Service struct {
 	log       *slog.Logger
 	onChange  func(context.Context) error
 	cancelRun func(ctx context.Context, run *router.Run, by string) error
+	catalog   CatalogLookup // nil: no catalog entry is known
 
 	refreshTimeout, checkTimeout time.Duration // per adapter call
 }
@@ -49,6 +51,15 @@ func NewService(st Store, adapters map[string]string, box *secretbox.Box, conn C
 // OnChange registers a hook run after every successful write. Its error is
 // logged, never returned. Call before serving requests; not concurrency-safe.
 func (s *Service) OnChange(f func(context.Context) error) { s.onChange = f }
+
+// CatalogLookup finds a sandbox catalog entry by id.
+type CatalogLookup interface {
+	Lookup(id string) (catalog.Entry, bool)
+}
+
+// UseCatalog sets the catalog that project catalog entries must exist in.
+// Call before serving requests; not concurrency-safe.
+func (s *Service) UseCatalog(c CatalogLookup) { s.catalog = c }
 
 // OnCancelRun registers the function that cancels a run (the router's Cancel).
 // Call before serving requests; not concurrency-safe.
@@ -358,13 +369,29 @@ func (s *Service) validateProject(ctx context.Context, p Project) ([]config.Fiel
 	if !found {
 		errs = append(errs, config.FieldError{Field: "profileId", Message: "unknown profile " + quote(p.ProfileID.String())})
 	}
+	errs = append(errs, s.validateCatalogEntry(p.Sandbox)...)
 	return errs, nil
 }
 
 func toConfigProject(p Project, profileName string) config.Project {
 	return config.Project{ID: p.ID, Name: p.Name, TrackerKey: p.TrackerKey, Profile: profileName, Repos: p.Repos,
 		Classifier: p.Classifier, Roles: p.Roles, MaxDiffLines: p.MaxDiffLines, Milestones: p.Milestones,
-		StatusMap: p.StatusMap, ReviewTrigger: p.ReviewTrigger, CommentTrigger: p.CommentTrigger}
+		StatusMap: p.StatusMap, ReviewTrigger: p.ReviewTrigger, CommentTrigger: p.CommentTrigger,
+		Sandbox: p.Sandbox, Egress: p.Egress, Routes: configRoutes(p.Routes)}
+}
+
+// prepareProject seals p's route secrets against the current routes and validates it.
+func (s *Service) prepareProject(ctx context.Context, cur []Route, p Project) (Project, []config.FieldError, error) {
+	routes, sealErrs, err := s.sealRoutes(cur, p.Routes)
+	if err != nil {
+		return Project{}, nil, err
+	}
+	p.Routes = routes
+	errs, err := s.validateProject(ctx, p)
+	if err != nil {
+		return Project{}, nil, err
+	}
+	return p, append(errs, sealErrs...), nil
 }
 
 func (s *Service) CreateProject(ctx context.Context, p Project) (Project, error) {
@@ -372,7 +399,7 @@ func (s *Service) CreateProject(ctx context.Context, p Project) (Project, error)
 	if err != nil {
 		return Project{}, err
 	}
-	errs, err := s.validateProject(ctx, p)
+	p, errs, err := s.prepareProject(ctx, nil, p)
 	if err != nil {
 		return Project{}, err
 	}
@@ -390,7 +417,7 @@ func (s *Service) UpdateProject(ctx context.Context, p Project, ifVersion int64)
 	if err != nil {
 		return Project{}, err
 	}
-	errs, err := s.validateProject(ctx, p)
+	p, errs, err := s.prepareProject(ctx, cur.Routes, p)
 	if err != nil {
 		return Project{}, err
 	}

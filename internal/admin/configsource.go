@@ -94,6 +94,7 @@ func (s *Service) loadTenant(ctx context.Context, t Tenant) (config.Tenant, erro
 	}
 	for _, p := range projects {
 		cp := toConfigProject(p, names[p.ProfileID])
+		cp.Routes = s.openRoutes(p)
 		if len(cp.Milestones) == 0 {
 			cp.Milestones = config.DefaultMilestones()
 		}

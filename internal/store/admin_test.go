@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,6 +181,34 @@ func TestProjectSpecRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(got.Repos, in.Repos) || !reflect.DeepEqual(got.Classifier, in.Classifier) ||
 		!reflect.DeepEqual(got.Roles, in.Roles) || !reflect.DeepEqual(got.Milestones, in.Milestones) || got.MaxDiffLines != 500 {
 		t.Fatalf("got %+v, want %+v", got, in)
+	}
+}
+
+func TestProjectSpecRoundTripsSandboxRuntime(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	tn := newTenant(t, s)
+	in := projectIn(tn.Slug, newProfile(t, s, tn.Slug).ID, "K-"+uuid.NewString())
+	in.Sandbox = config.Sandbox{CatalogEntry: "java"}
+	in.Egress = []string{"repo.example.com:443"}
+	in.Routes = []admin.Route{{Name: "nexus", URL: "https://nexus.example.com", Auth: &admin.RouteAuth{Type: config.AuthBasic,
+		Username: "u", Sealed: &admin.SealedSecret{KeyID: "k1", Data: []byte{0, 1, 2, 255}}}}, {Name: "open", URL: "https://o.example.com"}}
+	if _, err := s.CreateProject(ctx, in, "linear"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, tn.Slug, in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Sandbox, in.Sandbox) || !reflect.DeepEqual(got.Egress, in.Egress) || !reflect.DeepEqual(got.Routes, in.Routes) {
+		t.Fatalf("got %+v / %+v / %+v", got.Sandbox, got.Egress, got.Routes)
+	}
+}
+
+func TestProjectSpecNeverStoresPlaintextSecret(t *testing.T) {
+	spec, err := marshalSpec(admin.Project{Routes: []admin.Route{{Name: "n", URL: "https://n.example.com",
+		Auth: &admin.RouteAuth{Type: config.AuthBearer, Secret: "s3cret"}}}})
+	if err != nil || strings.Contains(string(spec), "s3cret") {
+		t.Fatalf("spec = %s, err = %v", spec, err)
 	}
 }
 

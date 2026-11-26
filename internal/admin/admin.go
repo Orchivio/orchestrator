@@ -42,8 +42,34 @@ type Project struct {
 	StatusMap                    map[string]string
 	ReviewTrigger                string
 	CommentTrigger               string
+	Sandbox                      config.Sandbox
+	Egress                       []string
+	Routes                       []Route
 	Version                      int64
 	CreatedAt, UpdatedAt         time.Time
+}
+
+// Route is a project route as stored: its credential only ever sealed.
+type Route struct {
+	Name string     `json:"name"`
+	URL  string     `json:"url"`
+	Auth *RouteAuth `json:"auth,omitempty"`
+}
+
+// RouteAuth is how a route authenticates. Secret is the plaintext, set only by
+// a write; the service seals it into Sealed, which only the server sets.
+type RouteAuth struct {
+	Type       string        `json:"type,omitempty"`
+	Username   string        `json:"username,omitempty"`
+	HeaderName string        `json:"headerName,omitempty"`
+	Secret     string        `json:"-"`
+	Sealed     *SealedSecret `json:"sealed,omitempty"`
+}
+
+// SealedSecret is an encrypted route secret and the id of the key that sealed it.
+type SealedSecret struct {
+	KeyID string `json:"keyId"`
+	Data  []byte `json:"data"`
 }
 
 var (
