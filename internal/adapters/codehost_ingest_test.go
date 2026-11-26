@@ -7,7 +7,6 @@ import (
 	"net"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,11 +25,9 @@ type recordingCodeHost struct {
 	mu        sync.Mutex
 	calls     []*streamCall
 	noReviews bool
-	capsCalls atomic.Int32
 }
 
 func (f *recordingCodeHost) GetCapabilities(context.Context, *pluginv1.GetCapabilitiesRequest) (*pluginv1.Capabilities, error) {
-	f.capsCalls.Add(1)
 	return &pluginv1.Capabilities{ContractVersion: "plugin.v1", AdapterName: "fake-host", SupportsReviewEvents: !f.noReviews}, nil
 }
 
@@ -70,7 +67,11 @@ func tenantWithRepos(repos ...string) *config.Config {
 // waits until runCodeHost returned. Events go to the returned channel.
 func startCodeHost(t *testing.T, initial *config.Config, host *recordingCodeHost) (*mutableSource, *config.Sync, <-chan string, func()) {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return startCodeHostLogging(t, initial, host, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+func startCodeHostLogging(t *testing.T, initial *config.Config, host *recordingCodeHost, log *slog.Logger) (*mutableSource, *config.Sync, <-chan string, func()) {
+	t.Helper()
 	src := &mutableSource{cfg: initial}
 	cfg, err := config.NewSync(context.Background(), src, time.Hour, log)
 	if err != nil {
@@ -134,10 +135,28 @@ func TestCodeHostStreamRestartsOnRepoChange(t *testing.T) {
 	}
 }
 
+// msgSignal closes seen when a record with message msg is logged.
+type msgSignal struct {
+	msg  string
+	seen chan struct{}
+	once sync.Once
+}
+
+func (h *msgSignal) Enabled(context.Context, slog.Level) bool { return true }
+func (h *msgSignal) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *msgSignal) WithGroup(string) slog.Handler            { return h }
+func (h *msgSignal) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == h.msg {
+		h.once.Do(func() { close(h.seen) })
+	}
+	return nil
+}
+
 func TestCodeHostNoStreamWithoutReviewEvents(t *testing.T) {
 	host := &recordingCodeHost{noReviews: true}
-	_, _, _, stop := startCodeHost(t, tenantWithRepos("g/b"), host)
-	eventually(t, "capabilities checked", func() bool { return host.capsCalls.Load() >= 1 })
+	gated := &msgSignal{msg: "code host adapter has no review events, no stream", seen: make(chan struct{})}
+	_, _, _, stop := startCodeHostLogging(t, tenantWithRepos("g/b"), host, slog.New(gated))
+	eventually(t, "review-events gate passed", func() bool { return isClosed(gated.seen) })
 
 	stop()
 
