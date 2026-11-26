@@ -118,6 +118,8 @@ func run(parent context.Context, log *slog.Logger) error {
 	rt := router.New(cfg, db, reg.Tracker(), reg.CodeHost(), rep, time.Now, uuid.New)
 	svc.OnCancelRun(rt.Cancel)
 	orch := orchestrator.New(cfg, db, reg.CodeHost(), reg.Tracker(), rep, rt.StartFollowUp, time.Now, defaultLease)
+	orch.UseCatalog(sandboxCatalog)
+	svc.UseCatalog(sandboxCatalog)
 
 	lis, err := net.Listen("tcp", grpcAddr)
 	if err != nil {
@@ -128,7 +130,8 @@ func run(parent context.Context, log *slog.Logger) error {
 	hs := &http.Server{Addr: httpAddr, Handler: newMux(svc, sandboxCatalog.Current, rt, log), ReadHeaderTimeout: 10 * time.Second}
 
 	errc := make(chan error, 2)
-	background.Add(4)
+	background.Add(5)
+	go func() { defer background.Done(); sandboxCatalog.Run(ctx) }()
 	go func() { defer background.Done(); cfg.Run(ctx) }()
 	go func() { defer background.Done(); adapters.Run(ctx, cfg, reg, rt.Handle, log) }()
 	go func() { defer background.Done(); adapters.RunCodeHost(ctx, cfg, reg, rt.HandleReview, log) }()
@@ -176,7 +179,6 @@ func refreshConnections(ctx context.Context, svc *admin.Service, log *slog.Logge
 }
 
 // newCatalogLoader builds the sandbox catalog loader from the environment.
-// ponytail: not started yet (no Run, no UseCatalog), the next task wires that.
 func newCatalogLoader(log *slog.Logger) (*catalog.Loader, error) {
 	refresh, err := time.ParseDuration(env("ORCHIVIO_SANDBOX_CATALOG_REFRESH", defaultCatalogRefresh))
 	if err != nil {

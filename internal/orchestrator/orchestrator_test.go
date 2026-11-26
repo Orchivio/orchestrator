@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/router"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	workerv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/worker/v1"
@@ -213,7 +215,15 @@ type fixture struct {
 
 func newFixture(t *testing.T, kind string) *fixture {
 	t.Helper()
-	sync, err := config.NewSync(context.Background(), config.Static{Config: testConfig()}, time.Hour, slog.New(slog.DiscardHandler))
+	return newProjectFixture(t, kind, func(*config.Project) {})
+}
+
+// newProjectFixture is newFixture with the demo project changed by edit.
+func newProjectFixture(t *testing.T, kind string, edit func(*config.Project)) *fixture {
+	t.Helper()
+	cfg := testConfig()
+	edit(&cfg.Tenants["acme"].Projects[0])
+	sync, err := config.NewSync(context.Background(), config.Static{Config: cfg}, time.Hour, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -913,4 +923,115 @@ func TestCancelFlaggedOnlyOnceWins(t *testing.T) {
 	if _, err := f.o.cancelFlagged(context.Background(), f.run.ID); !errors.Is(err, ErrNotLeaseOwner) {
 		t.Fatalf("second = %v", err)
 	}
+}
+
+type fakeCatalog map[string]catalog.Entry
+
+func (c fakeCatalog) Lookup(id string) (catalog.Entry, bool) { e, ok := c[id]; return e, ok }
+
+var javaCatalog = fakeCatalog{"java21-maven3": {ID: "java21-maven3", Image: "ghcr.io/orchivio/java21-maven3:1",
+	Egress: []string{"repo.maven.apache.org:443"}}}
+
+func leaseOrFail(t *testing.T, f *fixture) *workerv1.RunAssignment {
+	t.Helper()
+	a, err := f.o.Lease(context.Background(), "w1")
+	if err != nil || a == nil {
+		t.Fatalf("Lease = %v, %v", a, err)
+	}
+	return a
+}
+
+func TestLeaseResolvesCatalogEntry(t *testing.T) {
+	f := newProjectFixture(t, "task", func(p *config.Project) {
+		p.Sandbox = config.Sandbox{CatalogEntry: "java21-maven3"}
+		p.Egress = []string{"nexus:443", "repo.maven.apache.org:443"}
+	})
+	f.o.UseCatalog(javaCatalog)
+	a := leaseOrFail(t, f)
+	if a.SandboxImage != "ghcr.io/orchivio/java21-maven3:1" {
+		t.Errorf("image = %q", a.SandboxImage)
+	}
+	if got := strings.Join(a.Egress, ","); got != "repo.maven.apache.org:443,nexus:443" {
+		t.Errorf("egress = %s", got)
+	}
+}
+
+func TestLeaseUsesCustomImage(t *testing.T) {
+	f := newProjectFixture(t, "task", func(p *config.Project) {
+		p.Sandbox = config.Sandbox{Image: "registry.example/custom:2"}
+		p.Egress = []string{"nexus:443"}
+	})
+	f.o.UseCatalog(javaCatalog)
+	a := leaseOrFail(t, f)
+	if a.SandboxImage != "registry.example/custom:2" || strings.Join(a.Egress, ",") != "nexus:443" {
+		t.Errorf("image = %q, egress = %v", a.SandboxImage, a.Egress)
+	}
+}
+
+func TestLeaseWithoutSandboxLeavesImageEmpty(t *testing.T) {
+	f := newFixture(t, "task")
+	a := leaseOrFail(t, f)
+	if a.SandboxImage != "" || len(a.Egress) != 0 || len(a.Routes) != 0 {
+		t.Errorf("image = %q, egress = %v, routes = %v", a.SandboxImage, a.Egress, a.Routes)
+	}
+}
+
+func routeProject(p *config.Project) {
+	p.Routes = []config.Route{
+		{Name: "nexus", URL: "https://nexus.example/repo", Auth: &config.RouteAuth{Type: "basic", Username: "ci", Secret: "s3cret"}},
+		{Name: "public", URL: "https://public.example"},
+	}
+}
+
+func TestLeaseRoutesCarryNoSecret(t *testing.T) {
+	f := newProjectFixture(t, "task", routeProject)
+	a := leaseOrFail(t, f)
+	if len(a.Routes) != 2 || !a.Routes[0].HasAuth || a.Routes[1].HasAuth || a.Routes[0].Url != "https://nexus.example/repo" {
+		t.Fatalf("routes = %v", a.Routes)
+	}
+	raw, err := protojson.Marshal(a)
+	if err != nil || strings.Contains(string(raw), "s3cret") {
+		t.Errorf("assignment leaks secret: %s, %v", raw, err)
+	}
+}
+
+func TestLeaseFailsRunWhenCatalogEntryGone(t *testing.T) {
+	f := newProjectFixture(t, "task", func(p *config.Project) { p.Sandbox = config.Sandbox{CatalogEntry: "gone"} })
+	f.o.UseCatalog(javaCatalog)
+	a, err := f.o.Lease(context.Background(), "w1")
+	if err != nil || a != nil {
+		t.Fatalf("Lease = %v, %v", a, err)
+	}
+	if f.state() != router.StateFailed || !strings.Contains(f.s.runs[f.run.ID].Result, "no longer exists") {
+		t.Errorf("state = %s, result = %q", f.state(), f.s.runs[f.run.ID].Result)
+	}
+}
+
+func TestRouteCredentialsOnlyForLeaseOwner(t *testing.T) {
+	f := newProjectFixture(t, "task", routeProject)
+	f.lease(t)
+	if _, err := f.o.RouteCredentials(context.Background(), "intruder", f.run.ID); !errors.Is(err, ErrNotLeaseOwner) {
+		t.Fatalf("foreign worker err = %v", err)
+	}
+	creds, err := f.o.RouteCredentials(context.Background(), "w1", f.run.ID)
+	if err != nil || len(creds) != 1 {
+		t.Fatalf("RouteCredentials = %v, %v", creds, err)
+	}
+	if c := creds[0]; c.Name != "nexus" || c.Secret != "s3cret" || c.Type != "basic" || c.Username != "ci" {
+		t.Errorf("credential = %v", c)
+	}
+	for _, e := range f.s.events {
+		if strings.Contains(string(mustJSON(t, e.payload)), "s3cret") {
+			t.Errorf("event %s leaks secret", e.typ)
+		}
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
