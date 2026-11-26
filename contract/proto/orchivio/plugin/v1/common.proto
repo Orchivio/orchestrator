@@ -25,6 +25,7 @@ message HandleWebhookRequest {
   bytes body = 3;
   string query_token = 4;          // ?token=... from the URL, if any
   string secret = 5;               // connection's webhook secret (empty for app-wide)
+  repeated Credential credentials = 6; // all of the tenant's active credentials of this kind, as in stream requests (empty for app-wide)
 }
 
 message ConnectField {

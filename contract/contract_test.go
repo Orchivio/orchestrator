@@ -137,6 +137,7 @@ func TestV05FieldNumbersAreStable(t *testing.T) {
 		{webhookRequest, "body", 3, protoreflect.BytesKind, false},
 		{webhookRequest, "query_token", 4, protoreflect.StringKind, false},
 		{webhookRequest, "secret", 5, protoreflect.StringKind, false},
+		{webhookRequest, "credentials", 6, protoreflect.MessageKind, false},
 		{trackerResponse, "events", 1, protoreflect.MessageKind, false},
 		{trackerResponse, "external_id", 2, protoreflect.StringKind, false},
 		{hostResponse, "events", 1, protoreflect.MessageKind, false},
@@ -155,6 +156,9 @@ func TestV05FieldNumbersAreStable(t *testing.T) {
 			t.Errorf("%s.%s: got number %d kind %v map %v, want number %d kind %v map %v",
 				c.msg.Name(), c.field, f.Number(), f.Kind(), f.IsMap(), c.num, c.kind, c.isMap)
 		}
+	}
+	if f := webhookRequest.Fields().ByName("credentials"); f == nil || !f.IsList() {
+		t.Errorf("HandleWebhookRequest.credentials must be repeated")
 	}
 	if got := pluginv1.TrackerEvent_UNASSIGNED.Number(); got != 3 {
 		t.Errorf("TrackerEvent.UNASSIGNED = %d, want 3", got)

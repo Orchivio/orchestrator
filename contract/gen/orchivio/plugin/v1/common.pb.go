@@ -145,6 +145,7 @@ type HandleWebhookRequest struct {
 	Body          []byte                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
 	QueryToken    string                 `protobuf:"bytes,4,opt,name=query_token,json=queryToken,proto3" json:"query_token,omitempty"` // ?token=... from the URL, if any
 	Secret        string                 `protobuf:"bytes,5,opt,name=secret,proto3" json:"secret,omitempty"`                           // connection's webhook secret (empty for app-wide)
+	Credentials   []*Credential          `protobuf:"bytes,6,rep,name=credentials,proto3" json:"credentials,omitempty"`                 // all of the tenant's active credentials of this kind, as in stream requests (empty for app-wide)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -212,6 +213,13 @@ func (x *HandleWebhookRequest) GetSecret() string {
 		return x.Secret
 	}
 	return ""
+}
+
+func (x *HandleWebhookRequest) GetCredentials() []*Credential {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
 }
 
 type ConnectField struct {
@@ -899,7 +907,7 @@ const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"\x0econnect_fields\x18\b \x03(\v2 .orchivio.plugin.v1.ConnectFieldR\rconnectFields\x124\n" +
 	"\x16supports_review_events\x18\t \x01(\bR\x14supportsReviewEvents\x124\n" +
 	"\x16supports_oauth_connect\x18\n" +
-	" \x01(\bR\x14supportsOauthConnect\"\xb0\x02\n" +
+	" \x01(\bR\x14supportsOauthConnect\"\xf2\x02\n" +
 	"\x14HandleWebhookRequest\x12>\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
@@ -908,7 +916,8 @@ const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"\x04body\x18\x03 \x01(\fR\x04body\x12\x1f\n" +
 	"\vquery_token\x18\x04 \x01(\tR\n" +
 	"queryToken\x12\x16\n" +
-	"\x06secret\x18\x05 \x01(\tR\x06secret\x1a:\n" +
+	"\x06secret\x18\x05 \x01(\tR\x06secret\x12@\n" +
+	"\vcredentials\x18\x06 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"l\n" +
@@ -1004,18 +1013,19 @@ var file_orchivio_plugin_v1_common_proto_depIdxs = []int32{
 	2,  // 0: orchivio.plugin.v1.Capabilities.connect_fields:type_name -> orchivio.plugin.v1.ConnectField
 	5,  // 1: orchivio.plugin.v1.HandleWebhookRequest.credential:type_name -> orchivio.plugin.v1.Credential
 	15, // 2: orchivio.plugin.v1.HandleWebhookRequest.headers:type_name -> orchivio.plugin.v1.HandleWebhookRequest.HeadersEntry
-	18, // 3: orchivio.plugin.v1.Credential.refresh_after:type_name -> google.protobuf.Timestamp
-	16, // 4: orchivio.plugin.v1.CompleteConnectRequest.query:type_name -> orchivio.plugin.v1.CompleteConnectRequest.QueryEntry
-	17, // 5: orchivio.plugin.v1.CompleteConnectRequest.fields:type_name -> orchivio.plugin.v1.CompleteConnectRequest.FieldsEntry
-	5,  // 6: orchivio.plugin.v1.CompleteConnectResponse.credential:type_name -> orchivio.plugin.v1.Credential
-	5,  // 7: orchivio.plugin.v1.RefreshCredentialRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	5,  // 8: orchivio.plugin.v1.DisconnectRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	5,  // 9: orchivio.plugin.v1.CheckAccessRequest.credentials:type_name -> orchivio.plugin.v1.Credential
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	5,  // 3: orchivio.plugin.v1.HandleWebhookRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	18, // 4: orchivio.plugin.v1.Credential.refresh_after:type_name -> google.protobuf.Timestamp
+	16, // 5: orchivio.plugin.v1.CompleteConnectRequest.query:type_name -> orchivio.plugin.v1.CompleteConnectRequest.QueryEntry
+	17, // 6: orchivio.plugin.v1.CompleteConnectRequest.fields:type_name -> orchivio.plugin.v1.CompleteConnectRequest.FieldsEntry
+	5,  // 7: orchivio.plugin.v1.CompleteConnectResponse.credential:type_name -> orchivio.plugin.v1.Credential
+	5,  // 8: orchivio.plugin.v1.RefreshCredentialRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	5,  // 9: orchivio.plugin.v1.DisconnectRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	5,  // 10: orchivio.plugin.v1.CheckAccessRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_orchivio_plugin_v1_common_proto_init() }
