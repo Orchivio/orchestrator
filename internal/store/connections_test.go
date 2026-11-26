@@ -329,13 +329,19 @@ func TestUpdateConnectionCredentialIfSkipsRowChangedSinceClaim(t *testing.T) {
 
 	ok, err := s.UpdateConnectionCredentialIf(ctx, saved.ID, claimed.UpdatedAt, admin.SealedCredential{KeyID: "k1", Data: []byte("stale")}, nil, admin.StatusNeedsReauth)
 
-	got, _ := s.ConnectionCredential(ctx, saved.ID)
-	now, _ := s.GetConnection(ctx, a.Slug, saved.ID)
+	got, gerr := s.ConnectionCredential(ctx, saved.ID)
+	now, nerr := s.GetConnection(ctx, a.Slug, saved.ID)
+	if gerr != nil || nerr != nil {
+		t.Fatal(gerr, nerr)
+	}
 	if err != nil || ok || string(got.Data) != "reconnected" || now.Status != admin.StatusActive {
 		t.Fatalf("ok=%v err=%v cred=%q status=%s", ok, err, got.Data, now.Status)
 	}
 	ok, err = s.UpdateConnectionCredentialIf(ctx, saved.ID, now.UpdatedAt, admin.SealedCredential{KeyID: "k1", Data: []byte("fresh")}, nil, admin.StatusActive)
-	got, _ = s.ConnectionCredential(ctx, saved.ID)
+	got, gerr = s.ConnectionCredential(ctx, saved.ID)
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
 	if err != nil || !ok || string(got.Data) != "fresh" {
 		t.Fatalf("current version: ok=%v err=%v cred=%q", ok, err, got.Data)
 	}

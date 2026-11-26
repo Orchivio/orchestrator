@@ -403,12 +403,18 @@ func TestFormConnectReplacesByExternalID(t *testing.T) {
 		t.Fatal(rec.Code, rec.Body.String())
 	}
 	id := uuid.MustParse(first["id"].(string))
-	before, _ := e.store.ConnectionCredential(t.Context(), id)
+	before, err := e.store.ConnectionCredential(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.store.conns[id].c.Status = admin.StatusNeedsReauth
 	e.conn.completed.Data = []byte("plain-cred-2")
 	rec = e.do("POST", formPath, formBody("b"))
 	got := decode(t, rec)
-	after, _ := e.store.ConnectionCredential(t.Context(), id)
+	after, err := e.store.ConnectionCredential(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if rec.Code != 200 || rec.Header().Get("Location") != "" || got["id"] != first["id"] || got["status"] != "active" ||
 		bytes.Equal(before.Data, after.Data) {
 		t.Fatal(rec.Code, rec.Body.String())
