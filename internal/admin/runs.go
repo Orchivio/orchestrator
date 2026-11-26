@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/router"
 )
+
+// errNoCanceller means OnCancelRun was never called: a wiring bug, answered as 500.
+var errNoCanceller = errors.New("no run canceller registered")
 
 const (
 	defaultRunLimit = 50
@@ -117,7 +121,7 @@ func (s *Service) CancelRun(ctx context.Context, tenant string, projectID, runID
 		return fmt.Errorf("cancel run %s: %w", runID, router.ErrRunFinished)
 	}
 	if s.cancelRun == nil {
-		return fmt.Errorf("cancel run %s: %w", runID, ErrUnavailable)
+		return fmt.Errorf("cancel run %s: %w", runID, errNoCanceller)
 	}
 	return s.cancelRun(ctx, &run, router.CancelByAPI)
 }

@@ -142,8 +142,7 @@ func (c Cancellation) Finish(ctx context.Context, run Run) {
 	}
 	ApplyStatus(ctx, c.Cfg, c.Tracker, c.Store, run, StateCancelled)
 	RevokeIssued(ctx, c.Store, c.Revoker, run)
-	// same Run-ID suffix as the reporter's milestones; a notice has none of its own
-	text := TextRunCancelled + "\n\nRun-ID: `" + run.ID.String() + "`"
+	text := TextRunCancelled + RunIDSuffix(run.ID) // a notice carries no run id of its own
 	if err := c.Reporter.Notice(ctx, run.Tenant, run.TicketRef, text); err != nil {
 		slog.Warn("cancel notice not posted", "run", run.ID, "ticket", run.TicketRef, "err", err)
 	}

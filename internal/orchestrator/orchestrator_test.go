@@ -42,6 +42,7 @@ func testConfig() *config.Config {
 type fakeStore struct {
 	mu         sync.Mutex
 	runs       map[uuid.UUID]*router.Run
+	onAddInput func() // runs inside AddInput, e.g. to cancel mid-completion
 	queue      []uuid.UUID
 	events     []event
 	inputs     []router.Input
@@ -49,6 +50,9 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) AddInput(_ context.Context, in router.Input) error {
+	if f.onAddInput != nil {
+		f.onAddInput()
+	}
 	f.inputs = append(f.inputs, in)
 	return nil
 }
@@ -80,8 +84,26 @@ func (f *fakeStore) UpdateRun(_ context.Context, r router.Run) error {
 		return errors.New("db down")
 	}
 	c := r
+	if old, ok := f.runs[r.ID]; ok {
+		c.CancelRequested = old.CancelRequested // like the real store, UpdateRun never writes the flag
+	}
 	f.runs[r.ID] = &c
 	return nil
+}
+func (f *fakeStore) UpdateRunUnlessCancelled(ctx context.Context, r router.Run) (bool, error) {
+	if old, ok := f.runs[r.ID]; ok && old.CancelRequested {
+		return false, nil
+	}
+	return true, f.UpdateRun(ctx, r)
+}
+func (f *fakeStore) CancelFlagged(_ context.Context, id uuid.UUID) (*router.Run, error) {
+	r, ok := f.runs[id]
+	if !ok || !r.CancelRequested || r.State != router.StateRunning && r.State != router.StatePushing {
+		return nil, nil
+	}
+	r.State = router.StateCancelled
+	c := *r
+	return &c, nil
 }
 func (f *fakeStore) AppendEvent(_ context.Context, _ string, _ uuid.UUID, typ string, p any) error {
 	f.events = append(f.events, event{typ, p})
@@ -110,6 +132,7 @@ func (f *fakeStore) IssuedCredentialIDs(_ context.Context, _ uuid.UUID) ([]strin
 }
 
 type fakeHost struct {
+	onPR      func() // runs inside OpenPullRequest, e.g. to cancel while it blocks
 	credCalls int
 	revoked   []string
 	unbounded int // RevokeRepoCredentials calls without deadline
@@ -136,6 +159,9 @@ func (h *fakeHost) RevokeRepoCredentials(ctx context.Context, _, id string) erro
 	return nil
 }
 func (h *fakeHost) OpenPullRequest(_ context.Context, _ string, req *pluginv1.OpenPullRequestRequest) (*pluginv1.PullRequest, error) {
+	if h.onPR != nil {
+		h.onPR()
+	}
 	if h.prErr != nil {
 		return nil, h.prErr
 	}
@@ -786,5 +812,73 @@ func TestLeaseExpiryOfCancelRequestedRunCancels(t *testing.T) {
 	}
 	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
 		t.Errorf("notices = %q", f.rep.notices)
+	}
+}
+
+func TestCancelWhileOpeningPullRequestsOpensNoMore(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.host.onPR = f.requestCancel // the cancel lands while the first pull request is being opened
+
+	err := f.complete("w1", workerv1.CompleteRunRequest_PUSHED, "done", map[string]string{"soemii/a": branch, "soemii/b": branch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.host.prs) != 1 || f.host.prs[0].Repo != "soemii/a" {
+		t.Errorf("pull requests = %v, want only the one in flight", f.host.prs)
+	}
+	if f.state() != router.StateCancelled || len(f.rep.milestones) != 0 || len(f.followed) != 0 {
+		t.Errorf("state = %s milestones = %v followed = %v", f.state(), f.rep.milestones, f.followed)
+	}
+	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
+		t.Errorf("notices = %q", f.rep.notices)
+	}
+}
+
+func TestCancelRacingWaitingCompletionEndsCancelled(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.s.onAddInput = f.requestCancel // after transition read the run, before the outcome is written
+
+	if err := f.complete("w1", workerv1.CompleteRunRequest_WAITING, "Welche Datei?", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.state() != router.StateCancelled || len(f.rep.milestones) != 0 {
+		t.Errorf("state = %s milestones = %v", f.state(), f.rep.milestones)
+	}
+	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
+		t.Errorf("notices = %q", f.rep.notices)
+	}
+}
+
+func TestLeaseSweepThenLateCompleteNoticesOnce(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.requestCancel()
+	f.now = f.now.Add(time.Hour)
+	if _, err := f.o.Lease(context.Background(), "w2"); err != nil {
+		t.Fatal(err)
+	}
+
+	err := f.complete("w1", workerv1.CompleteRunRequest_FAILED, "context canceled", nil)
+	if !errors.Is(err, ErrNotLeaseOwner) {
+		t.Fatalf("late complete = %v", err)
+	}
+	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
+		t.Errorf("notices = %q, want exactly one", f.rep.notices)
+	}
+}
+
+func TestCancelFlaggedOnlyOnceWins(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.requestCancel()
+
+	first, err := f.o.cancelFlagged(context.Background(), f.run.ID)
+	if err != nil || first.State != router.StateCancelled {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	if _, err := f.o.cancelFlagged(context.Background(), f.run.ID); !errors.Is(err, ErrNotLeaseOwner) {
+		t.Fatalf("second = %v", err)
 	}
 }

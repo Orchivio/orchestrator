@@ -40,8 +40,9 @@ func testConfig() *config.Config {
 type store struct {
 	runs map[uuid.UUID]*router.Run
 
-	mu     sync.Mutex
-	events []string
+	mu       sync.Mutex
+	events   []string
+	appended chan string // when set, gets each stored event type
 }
 
 func (s *store) LeaseNext(_ context.Context, w string, until time.Time) (*router.Run, error) {
@@ -83,8 +84,15 @@ func (s *store) AppendEvent(_ context.Context, _ string, _ uuid.UUID, typ string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = append(s.events, typ)
+	if s.appended != nil {
+		s.appended <- typ
+	}
 	return nil
 }
+func (s *store) UpdateRunUnlessCancelled(ctx context.Context, r router.Run) (bool, error) {
+	return true, s.UpdateRun(ctx, r)
+}
+func (s *store) CancelFlagged(context.Context, uuid.UUID) (*router.Run, error) { return nil, nil }
 
 type host struct{}
 
@@ -254,12 +262,26 @@ func TestBadEventTypeSkippedStreamContinues(t *testing.T) {
 func TestCancelRunningRunRequestsWorkerStop(t *testing.T) {
 	c, id, testStore := setupWithStore(t)
 	ctx := context.Background()
-	_, _ = c.LeaseRun(ctx, &workerv1.LeaseRunRequest{WorkerId: "w1"})
-	stream, _ := c.ReportEvents(ctx)
-	_ = stream.Send(&workerv1.ReportEventsRequest{RunId: id.String(), WorkerId: "w1", Event: &pluginv1.AgentEvent{Type: "message", Text: "hi"}})
+	if _, err := c.LeaseRun(ctx, &workerv1.LeaseRunRequest{WorkerId: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	testStore.mu.Lock()
+	testStore.appended = make(chan string, 1)
+	testStore.mu.Unlock()
+	stream, err := c.ReportEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := &workerv1.ReportEventsRequest{RunId: id.String(), WorkerId: "w1", Event: &pluginv1.AgentEvent{Type: "message", Text: "hi"}}
+	if err := stream.Send(ev); err != nil {
+		t.Fatal(err)
+	}
+	if typ := <-testStore.appended; typ != "message" { // stored while not cancelled: only the poll can end the stream now
+		t.Fatalf("stored %s", typ)
+	}
 	testStore.requestCancel(id)
 
-	err := stream.RecvMsg(&workerv1.ReportEventsResponse{}) // the stream stays open: no CloseSend
+	err = stream.RecvMsg(&workerv1.ReportEventsResponse{}) // the stream stays open: no CloseSend
 	if status.Code(err) != codes.Canceled {
 		t.Fatalf("stream end = %v, want Canceled", err)
 	}

@@ -58,6 +58,12 @@ UPDATE runs SET state = $2, repos = $3, branch = $4, prompt = $5, result = $6, p
                 session_id = $8, lease_owner = $9, lease_until = $10, updated_at = $11, kind = $12
 WHERE id = $1;
 
+-- name: UpdateRunUnlessCancelled :execrows
+-- The worker's outcome loses against a cancel request that arrived meanwhile.
+UPDATE runs SET state = $2, repos = $3, branch = $4, prompt = $5, result = $6, pr_urls = $7,
+                session_id = $8, lease_owner = $9, lease_until = $10, updated_at = $11, kind = $12
+WHERE id = $1 AND NOT cancel_requested;
+
 -- name: LeaseNext :one
 -- ponytail: FIFO ohne Fairness, faire Verteilung pro Mandant in ORC-39
 UPDATE runs SET state='running', lease_owner=$1, lease_until=$2, updated_at=$3
@@ -72,6 +78,12 @@ RETURNING *;
 UPDATE runs SET state = CASE WHEN state IN ('running', 'pushing') THEN state ELSE 'cancelled' END,
                 cancel_requested = state IN ('running', 'pushing'), updated_at = $2
 WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running', 'pushing')
+RETURNING *;
+
+-- name: CancelFlagged :one
+-- Only one caller (worker completion or lease sweep) wins and finishes the run.
+UPDATE runs SET state = 'cancelled', updated_at = $2
+WHERE id = $1 AND cancel_requested AND state IN ('running', 'pushing')
 RETURNING *;
 
 -- name: CancelExpired :many

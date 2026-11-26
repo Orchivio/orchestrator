@@ -150,6 +150,45 @@ func (q *Queries) CancelExpired(ctx context.Context, updatedAt time.Time) ([]Run
 	return items, nil
 }
 
+const cancelFlagged = `-- name: CancelFlagged :one
+UPDATE runs SET state = 'cancelled', updated_at = $2
+WHERE id = $1 AND cancel_requested AND state IN ('running', 'pushing')
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
+`
+
+type CancelFlaggedParams struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// Only one caller (worker completion or lease sweep) wins and finishes the run.
+func (q *Queries) CancelFlagged(ctx context.Context, arg CancelFlaggedParams) (Run, error) {
+	row := q.db.QueryRow(ctx, cancelFlagged, arg.ID, arg.UpdatedAt)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ConversationID,
+		&i.Project,
+		&i.TicketRef,
+		&i.Kind,
+		&i.State,
+		&i.Repos,
+		&i.Branch,
+		&i.Prompt,
+		&i.Result,
+		&i.PrUrls,
+		&i.SessionID,
+		&i.LeaseOwner,
+		&i.LeaseUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.CancelRequested,
+	)
+	return i, err
+}
+
 const cancelRun = `-- name: CancelRun :one
 UPDATE runs SET state = CASE WHEN state IN ('running', 'pushing') THEN state ELSE 'cancelled' END,
                 cancel_requested = state IN ('running', 'pushing'), updated_at = $2
@@ -1776,6 +1815,49 @@ type UpdateRunParams struct {
 
 func (q *Queries) UpdateRun(ctx context.Context, arg UpdateRunParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateRun,
+		arg.ID,
+		arg.State,
+		arg.Repos,
+		arg.Branch,
+		arg.Prompt,
+		arg.Result,
+		arg.PrUrls,
+		arg.SessionID,
+		arg.LeaseOwner,
+		arg.LeaseUntil,
+		arg.UpdatedAt,
+		arg.Kind,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateRunUnlessCancelled = `-- name: UpdateRunUnlessCancelled :execrows
+UPDATE runs SET state = $2, repos = $3, branch = $4, prompt = $5, result = $6, pr_urls = $7,
+                session_id = $8, lease_owner = $9, lease_until = $10, updated_at = $11, kind = $12
+WHERE id = $1 AND NOT cancel_requested
+`
+
+type UpdateRunUnlessCancelledParams struct {
+	ID         uuid.UUID
+	State      string
+	Repos      []byte
+	Branch     string
+	Prompt     string
+	Result     string
+	PrUrls     []byte
+	SessionID  string
+	LeaseOwner string
+	LeaseUntil *time.Time
+	UpdatedAt  time.Time
+	Kind       string
+}
+
+// The worker's outcome loses against a cancel request that arrived meanwhile.
+func (q *Queries) UpdateRunUnlessCancelled(ctx context.Context, arg UpdateRunUnlessCancelledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateRunUnlessCancelled,
 		arg.ID,
 		arg.State,
 		arg.Repos,

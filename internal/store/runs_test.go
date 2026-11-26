@@ -168,3 +168,29 @@ func TestExpiredCancelRequestedRunIsCancelledNotReleased(t *testing.T) {
 		t.Fatal("run swept twice")
 	}
 }
+
+func TestCancelFlagWinsOverOutcome(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	c := newConversation(t, s)
+	run := newRun(t, s, c, router.StateRunning, base)
+	if _, err := s.CancelRun(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	run.State = router.StateSucceeded
+	if ok, err := s.UpdateRunUnlessCancelled(ctx, run); err != nil || ok {
+		t.Fatalf("outcome written over cancel: %v, %v", ok, err)
+	}
+	first, err := s.CancelFlagged(ctx, run.ID)
+	if err != nil || first == nil || first.State != router.StateCancelled {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	if second, err := s.CancelFlagged(ctx, run.ID); err != nil || second != nil {
+		t.Fatalf("second = %+v, %v", second, err)
+	}
+	other := newRun(t, s, c, router.StateRunning, base)
+	other.State = router.StateSucceeded
+	if ok, err := s.UpdateRunUnlessCancelled(ctx, other); err != nil || !ok {
+		t.Fatalf("unflagged run not written: %v, %v", ok, err)
+	}
+}

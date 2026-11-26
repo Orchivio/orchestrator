@@ -91,6 +91,9 @@ type Run struct {
 	UpdatedAt       time.Time
 }
 
+// RunIDSuffix is the line that ties a ticket comment or pull request to its run.
+func RunIDSuffix(id uuid.UUID) string { return "\n\nRun-ID: `" + id.String() + "`" }
+
 // HistoryEntry is one line of the conversation history shown to the agent.
 type HistoryEntry struct {
 	At        time.Time

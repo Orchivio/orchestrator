@@ -53,6 +53,13 @@ func (s *Store) CancelRun(ctx context.Context, id uuid.UUID) (*router.Run, error
 	return runOrNil(row, err)
 }
 
+// CancelFlagged moves a flagged running or pushing run to cancelled; nil, nil
+// when it is not flagged or another caller already did.
+func (s *Store) CancelFlagged(ctx context.Context, id uuid.UUID) (*router.Run, error) {
+	row, err := s.q.CancelFlagged(ctx, db.CancelFlaggedParams{ID: id, UpdatedAt: s.now()})
+	return runOrNil(row, err)
+}
+
 // CancelExpired moves flagged running runs whose lease ended at now to cancelled
 // and returns them; each run is returned once.
 func (s *Store) CancelExpired(ctx context.Context, now time.Time) ([]router.Run, error) {
