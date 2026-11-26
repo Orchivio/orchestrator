@@ -243,6 +243,10 @@ Für einen Rechner mit nur Jira Data Center und selbst betriebenem GitLab hinter
 
 10. **Test durchgehen:** [Checkliste](#checkliste-je-jira-data-center-jira-cloud-gitlab-cesaas) für Jira Data Center und GitLab abhaken.
 
+## Webhooks im Betrieb
+
+Webhook-URLs (`/hooks/{adapter}/{connectionId}`) brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret schickt das Secret als `?token=…` in der URL. Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **keine Query-Strings protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
+
 ## Bauen und Veröffentlichen
 
 Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
