@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -11,6 +12,10 @@ import (
 var (
 	roleSystemPattern = regexp.MustCompile(`^[a-z]+:.+$`)
 	roleEmailPattern  = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
+)
+var (
+	imagePattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]*$`) // ponytail: not the full OCI grammar
+	routeNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 )
 var trackerKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}$`)
 
@@ -82,7 +87,71 @@ func ValidateProject(t Tenant, p Project) []FieldError {
 			}
 		}
 	}
+	validateSandbox(p.Sandbox, add)
+	validateEgress(p.Egress, add)
+	validateRoutes(p.Routes, add)
 	return errs
+}
+
+type addFunc = func(field, format string, args ...any)
+
+func validateSandbox(s Sandbox, add addFunc) {
+	if s.Image != "" && s.CatalogEntry != "" {
+		add("sandbox", "set either image or catalogEntry, not both")
+	}
+	if s.Image != "" && !imagePattern.MatchString(s.Image) {
+		add("sandbox.image", "invalid image reference %q", s.Image)
+	}
+}
+
+func validateEgress(egress []string, add addFunc) {
+	seen := map[string]bool{}
+	for i, e := range egress {
+		field := fmt.Sprintf("egress[%d]", i)
+		switch {
+		case !ValidHostPort(e):
+			add(field, "%q is not host:port", e)
+		case seen[e]:
+			add(field, "duplicate entry %q", e)
+		}
+		seen[e] = true
+	}
+}
+
+func validateRoutes(routes []Route, add addFunc) {
+	seen := map[string]bool{}
+	for i, r := range routes {
+		prefix := fmt.Sprintf("routes[%d]", i)
+		switch {
+		case !routeNamePattern.MatchString(r.Name):
+			add(prefix+".name", "must match %s", routeNamePattern)
+		case seen[r.Name]:
+			add(prefix+".name", "duplicate route name %q", r.Name)
+		}
+		seen[r.Name] = true
+		if u, err := url.Parse(r.URL); err != nil || u.Scheme != "https" || u.Host == "" {
+			add(prefix+".url", "must be an https URL")
+		}
+		if r.Auth != nil {
+			validateRouteAuth(*r.Auth, prefix+".auth", add)
+		}
+	}
+}
+
+func validateRouteAuth(a RouteAuth, prefix string, add addFunc) {
+	switch a.Type {
+	case AuthBasic:
+		if a.Username == "" {
+			add(prefix+".username", "required for %s auth", AuthBasic)
+		}
+	case AuthHeader:
+		if a.HeaderName == "" {
+			add(prefix+".headerName", "required for %s auth", AuthHeader)
+		}
+	case AuthBearer:
+	default:
+		add(prefix+".type", "must be %q, %q or %q", AuthBasic, AuthBearer, AuthHeader)
+	}
 }
 
 func validateStatusMap(p Project, add func(field, format string, args ...any)) {

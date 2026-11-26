@@ -69,6 +69,39 @@ type Project struct {
 	ReviewTrigger string
 	// CommentTrigger is TriggerMention or TriggerAny; "" means any.
 	CommentTrigger string
+	Sandbox        Sandbox `json:"sandbox"`
+	// Egress lists extra "host:port" targets the sandbox may reach.
+	Egress []string `json:"egress"`
+	Routes []Route  `json:"routes"`
+}
+
+// Sandbox selects the sandbox image: either a literal image or a catalog entry.
+type Sandbox struct {
+	Image        string `json:"image,omitempty"`
+	CatalogEntry string `json:"catalogEntry,omitempty"`
+}
+
+// Route is a named upstream the sandbox reaches through the orchestrator.
+type Route struct {
+	Name string     `json:"name"`
+	URL  string     `json:"url"`
+	Auth *RouteAuth `json:"auth,omitempty"`
+}
+
+// Auth types of RouteAuth.Type.
+const (
+	AuthBasic  = "basic"
+	AuthBearer = "bearer"
+	AuthHeader = "header"
+)
+
+// RouteAuth describes how the orchestrator authenticates a route.
+type RouteAuth struct {
+	Type       string `json:"type"`
+	Username   string `json:"username,omitempty"`
+	HeaderName string `json:"headerName,omitempty"`
+	// Secret is the decrypted credential; memory only, never serialized.
+	Secret string `json:"-"`
 }
 
 // Values of Project.ReviewTrigger (which merge request comments start a run)
