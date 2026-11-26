@@ -70,7 +70,7 @@ func TestEffectiveReviewTriggerDefaultsToMention(t *testing.T) {
 }
 
 func TestRoleEntryForms(t *testing.T) {
-	for _, ok := range []string{"a@b.de", "jira:jdoe", "jira:5b10ac8d82e05b22cc7d4ef5"} {
+	for _, ok := range []string{"a@b.de", "jira:jdoe", "jira:id:5b10ac8d82e05b22cc7d4ef5"} {
 		tn, p := validProject()
 		p.Roles = Roles{Questions: []string{ok}, Tasks: []string{ok}}
 		if errs := ValidateProject(tn, p); len(errs) != 0 {

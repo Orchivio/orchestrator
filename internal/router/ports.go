@@ -42,7 +42,7 @@ type Input struct {
 	Tenant         string
 	ConversationID uuid.UUID
 	// ActorEmail holds the identity of the actor that matched a role: an e-mail
-	// address or "<system>:<id>". The column keeps its historic name.
+	// address, "<system>:<username>" or "<system>:id:<id>". The column keeps its historic name.
 	ActorEmail string
 	// Actors are all identities of the actor; empty on rows from before they
 	// were stored, see Identities.
@@ -119,7 +119,7 @@ type Store interface {
 // Tracker reads tickets from the tenant's tracker adapter.
 type Tracker interface {
 	// AdapterName is the adapter_name the tracker adapter reports; it names the
-	// system in "<system>:<id>" role entries.
+	// system in "<system>:..." role entries.
 	AdapterName(ctx context.Context, tenant string) (string, error)
 	GetTicket(ctx context.Context, tenant, ref string) (*pluginv1.Ticket, error)
 	// SetStatus moves the ticket to the named status; a no-op (nil) when the
@@ -130,7 +130,7 @@ type Tracker interface {
 // CodeHost names the tenant's code host adapter.
 type CodeHost interface {
 	// AdapterName is the adapter_name the code host adapter reports; it names
-	// the system in "<system>:<id>" role entries and the inbound dedup source.
+	// the system in "<system>:..." role entries and the inbound dedup source.
 	AdapterName(ctx context.Context, tenant string) (string, error)
 }
 

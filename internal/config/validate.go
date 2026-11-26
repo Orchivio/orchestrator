@@ -78,7 +78,7 @@ func ValidateProject(t Tenant, p Project) []FieldError {
 	}{{"roles.questions", p.Roles.Questions}, {"roles.tasks", p.Roles.Tasks}} {
 		for i, e := range list.entries {
 			if !roleEmailPattern.MatchString(e) && !roleSystemPattern.MatchString(e) {
-				add(fmt.Sprintf("%s[%d]", list.field, i), "%q is neither an e-mail address nor <system>:<id>", e)
+				add(fmt.Sprintf("%s[%d]", list.field, i), "%q is neither an e-mail address nor <system>:<username> or <system>:id:<id>", e)
 			}
 		}
 	}

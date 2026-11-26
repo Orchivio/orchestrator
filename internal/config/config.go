@@ -118,7 +118,8 @@ type ClassifierRules struct {
 	DefaultRepo    string            `json:"defaultRepo"`
 }
 
-// Roles lists identities: e-mail addresses or "<system>:<id>" (e.g. "acme:jdoe").
+// Roles lists identities: e-mail addresses, "<system>:<username>" or
+// "<system>:id:<id>" (e.g. "acme:jdoe", "acme:id:12345").
 type Roles struct {
 	Questions []string `json:"questions"`
 	Tasks     []string `json:"tasks"`
