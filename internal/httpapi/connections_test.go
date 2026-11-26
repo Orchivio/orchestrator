@@ -83,7 +83,7 @@ func newConnEnv(t *testing.T) *connEnv {
 		t.Fatal(err)
 	}
 	e := &connEnv{store: newMemStore(), conn: &fakeConnector{}, logs: &bytes.Buffer{}}
-	log := slog.New(slog.NewTextHandler(e.logs, nil))
+	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	svc := admin.NewService(e.store, map[string]string{"linear": "a:1", "github": "b:2"}, box, e.conn, "http://localhost:8088",
 		time.Now, uuid.New, log)
 	_, plain, err := svc.IssueToken(t.Context(), "test", time.Hour)
@@ -379,6 +379,9 @@ func TestFormConnectNeverEchoesSecret(t *testing.T) {
 	rec2 := e.do("POST", formPath, formBody(formSecret))
 	if rec2.Code != 500 && rec2.Code != 502 {
 		t.Fatal(rec2.Code, rec2.Body.String())
+	}
+	if !strings.Contains(e.logs.String(), "adapter broke") {
+		t.Fatalf("adapter error not logged, so the leak check below proves nothing: %s", e.logs.String())
 	}
 	if strings.Contains(rec.Body.String()+rec2.Body.String()+e.logs.String(), formSecret) {
 		t.Fatalf("secret leaked: %s %s %s", rec.Body.String(), rec2.Body.String(), e.logs.String())
