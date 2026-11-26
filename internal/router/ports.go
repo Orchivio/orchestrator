@@ -84,8 +84,11 @@ type Run struct {
 	SessionID      string
 	LeaseOwner     string
 	LeaseUntil     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// CancelRequested marks a running or pushing run its worker is to stop;
+	// only Store.CancelRun sets it, UpdateRun leaves it alone.
+	CancelRequested bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // HistoryEntry is one line of the conversation history shown to the agent.
@@ -114,6 +117,11 @@ type Store interface {
 	ClaimInputs(ctx context.Context, conversationID, runID uuid.UUID) error
 	History(ctx context.Context, conversationID uuid.UUID) ([]HistoryEntry, error)
 	AppendEvent(ctx context.Context, tenant string, runID uuid.UUID, typ string, payload any) error
+	// CancelRun atomically ends a classifying, queued or waiting run (state
+	// cancelled) or flags a running or pushing one; nil, nil when finished or unknown.
+	CancelRun(ctx context.Context, id uuid.UUID) (*Run, error)
+	// IssuedCredentialIDs lists the credential ids of the run's credentials_issued events.
+	IssuedCredentialIDs(ctx context.Context, runID uuid.UUID) ([]string, error)
 }
 
 // Tracker reads tickets from the tenant's tracker adapter.
@@ -132,6 +140,12 @@ type CodeHost interface {
 	// AdapterName is the adapter_name the code host adapter reports; it names
 	// the system in "<system>:..." role entries and the inbound dedup source.
 	AdapterName(ctx context.Context, tenant string) (string, error)
+	Revoker
+}
+
+// Revoker withdraws issued repo credentials.
+type Revoker interface {
+	RevokeRepoCredentials(ctx context.Context, tenant, credentialID string) error
 }
 
 // Reporter writes milestones and notices back to the ticket.

@@ -88,6 +88,17 @@ func (f *fakeStore) AppendEvent(_ context.Context, _ string, _ uuid.UUID, typ st
 	return nil
 }
 
+func (f *fakeStore) CancelExpired(_ context.Context, now time.Time) ([]router.Run, error) {
+	var out []router.Run
+	for _, r := range f.runs {
+		if r.State == router.StateRunning && r.CancelRequested && r.LeaseUntil.Before(now) {
+			r.State = router.StateCancelled
+			out = append(out, *r)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) IssuedCredentialIDs(_ context.Context, _ uuid.UUID) ([]string, error) {
 	var ids []string
 	for _, e := range f.events {
@@ -153,13 +164,16 @@ func (fakeTracker) GetTicket(context.Context, string, string) (*pluginv1.Ticket,
 	return &pluginv1.Ticket{Title: "Fix it"}, nil
 }
 
-type fakeReporter struct{ milestones []string }
+type fakeReporter struct{ milestones, notices []string }
 
 func (f *fakeReporter) Milestone(_ context.Context, _ router.Run, m, text string) error {
 	f.milestones = append(f.milestones, m+": "+text)
 	return nil
 }
-func (f *fakeReporter) Notice(context.Context, string, string, string) error { return nil }
+func (f *fakeReporter) Notice(_ context.Context, _, _, text string) error {
+	f.notices = append(f.notices, text)
+	return nil
+}
 
 type fixture struct {
 	o        *Orchestrator
@@ -698,5 +712,79 @@ func TestCredentialsNotRevokedWhileWaiting(t *testing.T) {
 	f := credentialsThenComplete(t, workerv1.CompleteRunRequest_WAITING)
 	if len(f.host.revoked) != 0 {
 		t.Fatalf("revoked = %v, want none while waiting", f.host.revoked)
+	}
+}
+
+func (f *fixture) requestCancel() { f.s.runs[f.run.ID].CancelRequested = true }
+
+func (f *fixture) cancelledNotice() string {
+	return "Run abgebrochen.\n\nRun-ID: `" + f.run.ID.String() + "`"
+}
+
+func TestCancelDuringPushOpensNoPullRequest(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.requestCancel()
+
+	if err := f.complete("w1", workerv1.CompleteRunRequest_PUSHED, "done", map[string]string{"soemii/a": branch}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.host.prs) != 0 {
+		t.Errorf("pull requests = %v", f.host.prs)
+	}
+	if f.state() != router.StateCancelled {
+		t.Errorf("state = %s", f.state())
+	}
+	if len(f.followed) != 0 || len(f.rep.milestones) != 0 {
+		t.Errorf("followed = %v milestones = %v", f.followed, f.rep.milestones)
+	}
+	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
+		t.Errorf("notices = %q", f.rep.notices)
+	}
+}
+
+func TestCompleteOfCancelRequestedRunRevokesCredentials(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	if _, err := f.o.Credentials(context.Background(), "w1", f.run.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.requestCancel()
+
+	if err := f.complete("w1", workerv1.CompleteRunRequest_FAILED, "context canceled", nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(f.host.revoked, ",") != "c1" || f.host.unbounded != 0 {
+		t.Fatalf("revoked = %v, unbounded = %d", f.host.revoked, f.host.unbounded)
+	}
+}
+
+func TestCredentialsOfCancelRequestedRunRefused(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.requestCancel()
+
+	if _, err := f.o.Credentials(context.Background(), "w1", f.run.ID, true); !errors.Is(err, ErrCancelRequested) {
+		t.Fatalf("err = %v", err)
+	}
+	if f.host.credCalls != 0 {
+		t.Errorf("credentials issued %d times", f.host.credCalls)
+	}
+}
+
+func TestLeaseExpiryOfCancelRequestedRunCancels(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.requestCancel()
+	f.now = f.now.Add(time.Hour) // lease was 25 minutes
+
+	if a, err := f.o.Lease(context.Background(), "w2"); a != nil || err != nil {
+		t.Fatalf("Lease = %v, %v", a, err)
+	}
+	if f.state() != router.StateCancelled {
+		t.Fatalf("state = %s", f.state())
+	}
+	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
+		t.Errorf("notices = %q", f.rep.notices)
 	}
 }

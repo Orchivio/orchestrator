@@ -45,6 +45,8 @@ type store struct {
 }
 
 func (s *store) LeaseNext(_ context.Context, w string, until time.Time) (*router.Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, r := range s.runs {
 		if r.State == router.StateQueued {
 			r.State, r.LeaseOwner, r.LeaseUntil = router.StateRunning, w, &until
@@ -55,13 +57,26 @@ func (s *store) LeaseNext(_ context.Context, w string, until time.Time) (*router
 	return nil, nil
 }
 func (s *store) GetRun(_ context.Context, id uuid.UUID) (*router.Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if r := s.runs[id]; r != nil {
 		c := *r
 		return &c, nil
 	}
 	return nil, nil
 }
-func (s *store) UpdateRun(_ context.Context, r router.Run) error                  { s.runs[r.ID] = &r; return nil }
+func (s *store) UpdateRun(_ context.Context, r router.Run) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runs[r.ID] = &r
+	return nil
+}
+func (s *store) requestCancel(id uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runs[id].CancelRequested = true
+}
+func (s *store) CancelExpired(context.Context, time.Time) ([]router.Run, error)   { return nil, nil }
 func (s *store) AddInput(context.Context, router.Input) error                     { return nil }
 func (s *store) IssuedCredentialIDs(context.Context, uuid.UUID) ([]string, error) { return nil, nil }
 func (s *store) AppendEvent(_ context.Context, _ string, _ uuid.UUID, typ string, _ any) error {
@@ -115,7 +130,9 @@ func setupWithStore(t *testing.T) (workerv1.WorkerServiceClient, uuid.UUID, *sto
 		time.Now, time.Hour)
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	workerv1.RegisterWorkerServiceServer(srv, NewWorker(o))
+	worker := NewWorker(o)
+	worker.cancelPoll = 10 * time.Millisecond
+	workerv1.RegisterWorkerServiceServer(srv, worker)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -231,5 +248,44 @@ func TestBadEventTypeSkippedStreamContinues(t *testing.T) {
 	defer testStore.mu.Unlock()
 	if strings.Join(testStore.events, ",") != "run.state,message" { // lease state, then only the valid event
 		t.Fatalf("events = %v", testStore.events)
+	}
+}
+
+func TestCancelRunningRunRequestsWorkerStop(t *testing.T) {
+	c, id, testStore := setupWithStore(t)
+	ctx := context.Background()
+	_, _ = c.LeaseRun(ctx, &workerv1.LeaseRunRequest{WorkerId: "w1"})
+	stream, _ := c.ReportEvents(ctx)
+	_ = stream.Send(&workerv1.ReportEventsRequest{RunId: id.String(), WorkerId: "w1", Event: &pluginv1.AgentEvent{Type: "message", Text: "hi"}})
+	testStore.requestCancel(id)
+
+	err := stream.RecvMsg(&workerv1.ReportEventsResponse{}) // the stream stays open: no CloseSend
+	if status.Code(err) != codes.Canceled {
+		t.Fatalf("stream end = %v, want Canceled", err)
+	}
+}
+
+func TestCancelRequestedRunEndsStreamOnNextEvent(t *testing.T) {
+	c, id, testStore := setupWithStore(t)
+	ctx := context.Background()
+	_, _ = c.LeaseRun(ctx, &workerv1.LeaseRunRequest{WorkerId: "w1"})
+	testStore.requestCancel(id)
+	stream, _ := c.ReportEvents(ctx)
+	_ = stream.Send(&workerv1.ReportEventsRequest{RunId: id.String(), WorkerId: "w1", Event: &pluginv1.AgentEvent{Type: "message", Text: "hi"}})
+
+	if _, err := stream.CloseAndRecv(); status.Code(err) != codes.Canceled {
+		t.Fatalf("stream end = %v, want Canceled", err)
+	}
+}
+
+func TestCredentialsOfCancelRequestedRunFailedPrecondition(t *testing.T) {
+	c, id, testStore := setupWithStore(t)
+	ctx := context.Background()
+	_, _ = c.LeaseRun(ctx, &workerv1.LeaseRunRequest{WorkerId: "w1"})
+	testStore.requestCancel(id)
+
+	_, err := c.GetRepoCredentials(ctx, &workerv1.GetRepoCredentialsRequest{RunId: id.String(), WorkerId: "w1"})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("err = %v", err)
 	}
 }

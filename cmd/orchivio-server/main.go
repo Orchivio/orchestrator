@@ -106,6 +106,7 @@ func run(parent context.Context, log *slog.Logger) error {
 
 	rep := reporter.New(func(t string) reporter.TrackerClient { return reg.TrackerFor(t) }, cfg)
 	rt := router.New(cfg, db, reg.Tracker(), reg.CodeHost(), rep, time.Now, uuid.New)
+	svc.OnCancelRun(rt.Cancel)
 	orch := orchestrator.New(cfg, db, reg.CodeHost(), reg.Tracker(), rep, rt.StartFollowUp, time.Now, defaultLease)
 
 	lis, err := net.Listen("tcp", grpcAddr)

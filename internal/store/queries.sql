@@ -62,8 +62,21 @@ WHERE id = $1;
 -- ponytail: FIFO ohne Fairness, faire Verteilung pro Mandant in ORC-39
 UPDATE runs SET state='running', lease_owner=$1, lease_until=$2, updated_at=$3
 WHERE id = (SELECT id FROM runs
-            WHERE state='queued' OR (state='running' AND lease_until < $3)
+            WHERE state='queued' OR (state='running' AND lease_until < $3 AND NOT cancel_requested)
             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
+RETURNING *;
+
+-- name: CancelRun :one
+-- running|pushing only get the flag (the worker stops them); other active states end now.
+-- SET expressions see the old row, so cancel_requested is computed from the old state.
+UPDATE runs SET state = CASE WHEN state IN ('running', 'pushing') THEN state ELSE 'cancelled' END,
+                cancel_requested = state IN ('running', 'pushing'), updated_at = $2
+WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running', 'pushing')
+RETURNING *;
+
+-- name: CancelExpired :many
+UPDATE runs SET state = 'cancelled', updated_at = $1
+WHERE state = 'running' AND cancel_requested AND lease_until < $1
 RETURNING *;
 
 -- name: AppendEvent :exec

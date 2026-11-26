@@ -13,6 +13,7 @@ import (
 
 	"github.com/orchivio/orchestrator/internal/admin"
 	"github.com/orchivio/orchestrator/internal/config"
+	"github.com/orchivio/orchestrator/internal/router"
 )
 
 const (
@@ -32,6 +33,7 @@ var AdminRoutes = []Route{
 	{"GET", "/tenants/{slug}/projects"}, {"POST", "/tenants/{slug}/projects"},
 	{"GET", "/tenants/{slug}/projects/{id}"}, {"PUT", "/tenants/{slug}/projects/{id}"}, {"DELETE", "/tenants/{slug}/projects/{id}"},
 	{"GET", "/tenants/{slug}/projects/{id}/runs"}, {"GET", "/tenants/{slug}/projects/{id}/runs/{runId}"},
+	{"POST", "/tenants/{slug}/projects/{id}/runs/{runId}/cancel"},
 	{"GET", "/tenants/{slug}/connections"}, {"POST", "/tenants/{slug}/connections/{adapter}/authorize"},
 	{"GET", "/tenants/{slug}/connections/{adapter}/form"}, {"POST", "/tenants/{slug}/connections/{adapter}/form"},
 	{"GET", "/tenants/{slug}/connections/{id}"}, {"DELETE", "/tenants/{slug}/connections/{id}"},
@@ -55,15 +57,16 @@ func NewAdmin(svc *admin.Service, log *slog.Logger) http.Handler {
 		"DELETE /tenants/{slug}/profiles/{id}": a.deleteProfile,
 		"GET /tenants/{slug}/projects":         a.listProjects, "POST /tenants/{slug}/projects": a.createProject,
 		"GET /tenants/{slug}/projects/{id}": a.getProject, "PUT /tenants/{slug}/projects/{id}": a.putProject,
-		"DELETE /tenants/{slug}/projects/{id}":                 a.deleteProject,
-		"GET /tenants/{slug}/projects/{id}/runs":               a.listRuns,
-		"GET /tenants/{slug}/projects/{id}/runs/{runId}":       a.getRun,
-		"GET /tenants/{slug}/connections":                      a.listConnections,
-		"POST /tenants/{slug}/connections/{adapter}/authorize": a.authorize,
-		"GET /tenants/{slug}/connections/{adapter}/form":       a.connectForm,
-		"POST /tenants/{slug}/connections/{adapter}/form":      a.formConnect,
-		"GET /tenants/{slug}/connections/{id}":                 a.getConnection,
-		"DELETE /tenants/{slug}/connections/{id}":              a.deleteConnection,
+		"DELETE /tenants/{slug}/projects/{id}":                   a.deleteProject,
+		"GET /tenants/{slug}/projects/{id}/runs":                 a.listRuns,
+		"GET /tenants/{slug}/projects/{id}/runs/{runId}":         a.getRun,
+		"POST /tenants/{slug}/projects/{id}/runs/{runId}/cancel": a.cancelRun,
+		"GET /tenants/{slug}/connections":                        a.listConnections,
+		"POST /tenants/{slug}/connections/{adapter}/authorize":   a.authorize,
+		"GET /tenants/{slug}/connections/{adapter}/form":         a.connectForm,
+		"POST /tenants/{slug}/connections/{adapter}/form":        a.formConnect,
+		"GET /tenants/{slug}/connections/{id}":                   a.getConnection,
+		"DELETE /tenants/{slug}/connections/{id}":                a.deleteConnection,
 		"GET /tokens": a.listTokens, "POST /tokens": a.createToken, "DELETE /tokens/{id}": a.revokeToken,
 	}
 	mux := http.NewServeMux()
@@ -306,6 +309,8 @@ func (a *adminAPI) fail(w http.ResponseWriter, err error) {
 		writeProblem(w, http.StatusConflict, "Conflict", "The tenant still has projects on this tracker workspace; delete its projects first.")
 	case errors.Is(err, admin.ErrInUse):
 		writeProblem(w, http.StatusConflict, "Conflict", "The resource is still in use.")
+	case errors.Is(err, router.ErrRunFinished):
+		writeProblem(w, http.StatusConflict, "Conflict", "The run has already finished.")
 	case errors.Is(err, admin.ErrConflict):
 		writeProblem(w, http.StatusConflict, "Conflict", "Already connected to another tenant.")
 	case errors.Is(err, admin.ErrUnavailable):

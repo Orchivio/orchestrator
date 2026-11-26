@@ -38,6 +38,8 @@ var (
 	ErrBranchMismatch = errors.New("pushed branch does not match the run branch")
 	// ErrInvalidEvent is returned for event types outside the normalized set.
 	ErrInvalidEvent = errors.New("invalid event type")
+	// ErrCancelRequested is returned to the worker of a run that is to stop.
+	ErrCancelRequested = errors.New("run is cancelled, stop it")
 )
 
 const (
@@ -80,7 +82,9 @@ func New(cfg *config.Sync, s Store, ch CodeHost, tracker router.Tracker, rep rou
 }
 
 // Lease hands the next queued run to the worker; nil when the queue is empty.
+// It first cancels flagged runs whose worker let the lease run out.
 func (o *Orchestrator) Lease(ctx context.Context, workerID string) (*workerv1.RunAssignment, error) {
+	o.cancelExpired(ctx)
 	run, err := o.store.LeaseNext(ctx, workerID, o.now().Add(o.leaseFor))
 	if err != nil || run == nil {
 		return nil, err
@@ -151,9 +155,44 @@ func (o *Orchestrator) ticketTitle(ctx context.Context, run *router.Run) string 
 	return t.GetTitle()
 }
 
+// ponytail: swept on every lease poll; with no worker polling a hung worker's run stays flagged until one does
+func (o *Orchestrator) cancelExpired(ctx context.Context) {
+	runs, err := o.store.CancelExpired(ctx, o.now())
+	if err != nil {
+		slog.Error("cancel runs with expired lease failed", "error", err)
+		return
+	}
+	for _, run := range runs {
+		o.cancellation().Finish(ctx, run)
+	}
+}
+
+func (o *Orchestrator) cancellation() router.Cancellation {
+	return router.Cancellation{Cfg: o.cfg, Tracker: o.tracker, Store: o.store, Revoker: o.codeHost, Reporter: o.reporter}
+}
+
+// CheckRun is nil while the worker may go on with the run; ErrCancelRequested
+// when it is to stop, ErrNotLeaseOwner once it lost the run.
+func (o *Orchestrator) CheckRun(ctx context.Context, workerID string, runID uuid.UUID) error {
+	_, err := o.active(ctx, workerID, runID)
+	return err
+}
+
+// active is owned plus the cancel flag.
+func (o *Orchestrator) active(ctx context.Context, workerID string, runID uuid.UUID) (*router.Run, error) {
+	run, err := o.owned(ctx, workerID, runID)
+	if err != nil {
+		return nil, err
+	}
+	if run.CancelRequested {
+		return nil, fmt.Errorf("run %s: %w", runID, ErrCancelRequested)
+	}
+	return run, nil
+}
+
 // RecordEvent stores an agent event after masking secrets.
 func (o *Orchestrator) RecordEvent(ctx context.Context, workerID string, runID uuid.UUID, ev *pluginv1.AgentEvent) error {
-	run, err := o.owned(ctx, workerID, runID)
+	run, err := o.active(ctx, workerID, runID)
 	if err != nil {
 		return err
 	}
@@ -174,7 +213,7 @@ func (o *Orchestrator) RecordEvent(ctx context.Context, workerID string, runID u
 
 // Credentials issues repo credentials for the run's repos.
 func (o *Orchestrator) Credentials(ctx context.Context, workerID string, runID uuid.UUID, write bool) (*pluginv1.RepoCredentials, error) {
-	run, err := o.owned(ctx, workerID, runID)
+	run, err := o.active(ctx, workerID, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,32 +228,10 @@ func (o *Orchestrator) Credentials(ctx context.Context, workerID string, runID u
 	payload := map[string]string{"credential_id": rc.GetCredentialId()}
 	if err := o.store.AppendEvent(ctx, run.Tenant, run.ID, eventCredentialsIssued, payload); err != nil {
 		// Unrecorded credentials could never be revoked: withdraw them now.
-		o.revoke(ctx, run, rc.GetCredentialId())
+		router.Revoke(ctx, o.codeHost, *run, rc.GetCredentialId())
 		return nil, fmt.Errorf("record credentials of run %s: %w", run.ID, err)
 	}
 	return rc, nil
-}
-
-// revokeIssued withdraws every repo credential issued to the finished run;
-// best effort, the credentials expire on their own.
-func (o *Orchestrator) revokeIssued(ctx context.Context, run *router.Run) {
-	ids, err := o.store.IssuedCredentialIDs(ctx, run.ID)
-	if err != nil {
-		slog.Warn("issued credentials of run unknown, not revoked", "run", run.ID, "error", err)
-		return
-	}
-	o.revoke(ctx, run, ids...)
-}
-
-func (o *Orchestrator) revoke(ctx context.Context, run *router.Run, ids ...string) {
-	for _, id := range ids {
-		callCtx, cancel := context.WithTimeout(ctx, router.AdapterCallTimeout)
-		err := o.codeHost.RevokeRepoCredentials(callCtx, run.Tenant, id)
-		cancel()
-		if err != nil {
-			slog.Warn("revoke repo credentials failed", "run", run.ID, "error", err)
-		}
-	}
 }
 
 // owned loads the run and checks the worker holds its lease.
@@ -241,9 +258,13 @@ func (o *Orchestrator) Complete(ctx context.Context, req *workerv1.CompleteRunRe
 	if err != nil {
 		return err
 	}
+	if run.State == router.StateCancelled {
+		o.cancellation().Finish(ctx, *run) // a cancelled conversation starts no follow-up
+		return nil
+	}
 	if run.State != router.StateWaitingForInput {
 		// ponytail: a waiting run keeps its credentials until it finishes or they expire
-		o.revokeIssued(ctx, run)
+		router.RevokeIssued(ctx, o.store, o.codeHost, *run)
 		if err := o.followUp(ctx, run.ConversationID); err != nil {
 			slog.Error("follow-up after run failed", "run", run.ID, "error", err)
 		}
@@ -264,6 +285,13 @@ func (o *Orchestrator) transition(ctx context.Context, req *workerv1.CompleteRun
 		return nil, err
 	}
 	run.SessionID = req.GetSessionId()
+	if run.CancelRequested { // whatever the worker reports, nothing is pushed or answered any more
+		run.State = router.StateCancelled
+		if err := o.store.UpdateRun(ctx, *run); err != nil {
+			return nil, fmt.Errorf("update run %s: %w", run.ID, err)
+		}
+		return run, nil
+	}
 	text := redact.String(req.GetText())
 	switch req.GetOutcome() {
 	case workerv1.CompleteRunRequest_ANSWERED:

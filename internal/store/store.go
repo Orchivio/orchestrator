@@ -309,7 +309,8 @@ func toRun(r db.Run) (router.Run, error) {
 	return router.Run{ID: r.ID, Tenant: r.TenantID, ConversationID: r.ConversationID, Project: r.Project,
 		ProjectID: deref(r.ProjectID), TicketRef: r.TicketRef, Kind: r.Kind, State: r.State, Repos: repos, Branch: r.Branch,
 		Prompt: r.Prompt, Result: r.Result, PRURLs: prURLs, SessionID: r.SessionID,
-		LeaseOwner: r.LeaseOwner, LeaseUntil: utcPtr(r.LeaseUntil), CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}, nil
+		LeaseOwner: r.LeaseOwner, LeaseUntil: utcPtr(r.LeaseUntil), CancelRequested: r.CancelRequested,
+		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}, nil
 }
 
 func utcPtr(t *time.Time) *time.Time {

@@ -30,8 +30,31 @@ type fakeStore struct {
 	inputs []*Input
 	runs   []*Run
 	events []string
+	issued []string // credential ids returned by IssuedCredentialIDs
 
 	markErr, addErr error
+}
+
+func (s *fakeStore) CancelRun(_ context.Context, id uuid.UUID) (*Run, error) {
+	for _, r := range s.runs {
+		if r.ID != id {
+			continue
+		}
+		switch r.State {
+		case StateRunning, StatePushing:
+			r.CancelRequested = true
+		case StateClassifying, StateQueued, StateWaitingForInput:
+			r.State = StateCancelled
+		default:
+			return nil, nil
+		}
+		cp := *r
+		return &cp, nil
+	}
+	return nil, nil
+}
+func (s *fakeStore) IssuedCredentialIDs(context.Context, uuid.UUID) ([]string, error) {
+	return s.issued, nil
 }
 
 func (s *fakeStore) MarkInbound(_ context.Context, tenant, source, id string) (bool, error) {
@@ -148,9 +171,13 @@ func (s *fakeStore) FindTaskRunByBranch(_ context.Context, tenant, repo, branch 
 	return nil, nil
 }
 
-type fakeCodeHost struct{}
+type fakeCodeHost struct{ revoked []string }
 
-func (fakeCodeHost) AdapterName(context.Context, string) (string, error) { return "host", nil }
+func (*fakeCodeHost) AdapterName(context.Context, string) (string, error) { return "host", nil }
+func (h *fakeCodeHost) RevokeRepoCredentials(_ context.Context, _, id string) error {
+	h.revoked = append(h.revoked, id)
+	return nil
+}
 
 type fakeTracker struct {
 	labels    []string

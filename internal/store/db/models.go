@@ -103,24 +103,25 @@ type Project struct {
 }
 
 type Run struct {
-	ID             uuid.UUID
-	TenantID       string
-	ConversationID uuid.UUID
-	Project        string
-	TicketRef      string
-	Kind           string
-	State          string
-	Repos          []byte
-	Branch         string
-	Prompt         string
-	Result         string
-	PrUrls         []byte
-	SessionID      string
-	LeaseOwner     string
-	LeaseUntil     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	ProjectID      *uuid.UUID
+	ID              uuid.UUID
+	TenantID        string
+	ConversationID  uuid.UUID
+	Project         string
+	TicketRef       string
+	Kind            string
+	State           string
+	Repos           []byte
+	Branch          string
+	Prompt          string
+	Result          string
+	PrUrls          []byte
+	SessionID       string
+	LeaseOwner      string
+	LeaseUntil      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ProjectID       *uuid.UUID
+	CancelRequested bool
 }
 
 type Tenant struct {

@@ -191,6 +191,25 @@ paths:
         "200": {$ref: "#/components/responses/RunOK"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /tenants/{slug}/projects/{id}/runs/{runId}/cancel:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/Id"}
+      - {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Cancel a run
+      description: >
+        A classifying, queued or waiting_for_input run is cancelled at once. A
+        running or pushing run is flagged; its worker stops it and nothing more
+        is pushed. If the worker hangs, the run becomes cancelled when its lease
+        ends. The ticket then gets the statusMap entry for cancelled, the run's
+        repo credentials are revoked and the ticket gets a comment with the run id.
+      operationId: cancelRun
+      responses:
+        "202": {description: Cancel accepted}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: The run has already finished, content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
   /tenants/{slug}/connections:
     parameters: [{$ref: "#/components/parameters/Slug"}]
     get:
@@ -472,7 +491,7 @@ components:
         milestones: {type: array, items: {type: string}}
         statusMap:
           type: object
-          description: Tracker status name per run state; states without an entry leave the status alone. A blank (whitespace-only) name is rejected. `cancelled` is accepted but currently never emitted, since runs cannot be cancelled yet
+          description: Tracker status name per run state; states without an entry leave the status alone. A blank (whitespace-only) name is rejected.
           propertyNames: {enum: [running, waiting_for_input, pushing, succeeded, failed, cancelled]}
           additionalProperties: {type: string, minLength: 1}
         reviewTrigger: {type: string, enum: [mention, any], default: mention}

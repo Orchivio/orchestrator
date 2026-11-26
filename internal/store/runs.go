@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/orchivio/orchestrator/internal/admin"
@@ -43,4 +44,27 @@ func (s *Store) GetProjectRun(ctx context.Context, tenant string, projectID, run
 		return router.Run{}, nil, err
 	}
 	return *run, events, nil
+}
+
+// CancelRun ends a queued, classifying or waiting run now and flags a running
+// or pushing one for its worker; nil, nil when the run is unknown or finished.
+func (s *Store) CancelRun(ctx context.Context, id uuid.UUID) (*router.Run, error) {
+	row, err := s.q.CancelRun(ctx, db.CancelRunParams{ID: id, UpdatedAt: s.now()})
+	return runOrNil(row, err)
+}
+
+// CancelExpired moves flagged running runs whose lease ended at now to cancelled
+// and returns them; each run is returned once.
+func (s *Store) CancelExpired(ctx context.Context, now time.Time) ([]router.Run, error) {
+	rows, err := s.q.CancelExpired(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]router.Run, len(rows))
+	for i, row := range rows {
+		if runs[i], err = toRun(row); err != nil {
+			return nil, err
+		}
+	}
+	return runs, nil
 }

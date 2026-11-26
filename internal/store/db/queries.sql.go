@@ -14,7 +14,7 @@ import (
 )
 
 const activeRun = `-- name: ActiveRun :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs
 WHERE conversation_id = $1
   AND state IN ('classifying', 'queued', 'running', 'pushing', 'waiting_for_input')
 ORDER BY created_at DESC, id LIMIT 1
@@ -42,6 +42,7 @@ func (q *Queries) ActiveRun(ctx context.Context, conversationID uuid.UUID) (Run,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -101,6 +102,93 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) error 
 		arg.At,
 	)
 	return err
+}
+
+const cancelExpired = `-- name: CancelExpired :many
+UPDATE runs SET state = 'cancelled', updated_at = $1
+WHERE state = 'running' AND cancel_requested AND lease_until < $1
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
+`
+
+func (q *Queries) CancelExpired(ctx context.Context, updatedAt time.Time) ([]Run, error) {
+	rows, err := q.db.Query(ctx, cancelExpired, updatedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Run
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ConversationID,
+			&i.Project,
+			&i.TicketRef,
+			&i.Kind,
+			&i.State,
+			&i.Repos,
+			&i.Branch,
+			&i.Prompt,
+			&i.Result,
+			&i.PrUrls,
+			&i.SessionID,
+			&i.LeaseOwner,
+			&i.LeaseUntil,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ProjectID,
+			&i.CancelRequested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cancelRun = `-- name: CancelRun :one
+UPDATE runs SET state = CASE WHEN state IN ('running', 'pushing') THEN state ELSE 'cancelled' END,
+                cancel_requested = state IN ('running', 'pushing'), updated_at = $2
+WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running', 'pushing')
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
+`
+
+type CancelRunParams struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// running|pushing only get the flag (the worker stops them); other active states end now.
+// SET expressions see the old row, so cancel_requested is computed from the old state.
+func (q *Queries) CancelRun(ctx context.Context, arg CancelRunParams) (Run, error) {
+	row := q.db.QueryRow(ctx, cancelRun, arg.ID, arg.UpdatedAt)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ConversationID,
+		&i.Project,
+		&i.TicketRef,
+		&i.Kind,
+		&i.State,
+		&i.Repos,
+		&i.Branch,
+		&i.Prompt,
+		&i.Result,
+		&i.PrUrls,
+		&i.SessionID,
+		&i.LeaseOwner,
+		&i.LeaseUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.CancelRequested,
+	)
+	return i, err
 }
 
 const claimDueConnections = `-- name: ClaimDueConnections :many
@@ -653,7 +741,7 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 }
 
 const findTaskRunByBranch = `-- name: FindTaskRunByBranch :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs
 WHERE tenant_id = $1 AND branch = $2 AND kind = 'task' AND repos @> jsonb_build_array($3::text)
 ORDER BY created_at DESC, id LIMIT 1
 `
@@ -686,6 +774,7 @@ func (q *Queries) FindTaskRunByBranch(ctx context.Context, arg FindTaskRunByBran
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -810,7 +899,7 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs WHERE id = $1
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs WHERE id = $1
 `
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
@@ -835,6 +924,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -885,7 +975,7 @@ func (q *Queries) IssuedCredentialIDs(ctx context.Context, runID uuid.UUID) ([]s
 }
 
 const lastRun = `-- name: LastRun :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs WHERE conversation_id = $1 ORDER BY created_at DESC, id LIMIT 1
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs WHERE conversation_id = $1 ORDER BY created_at DESC, id LIMIT 1
 `
 
 func (q *Queries) LastRun(ctx context.Context, conversationID uuid.UUID) (Run, error) {
@@ -910,6 +1000,7 @@ func (q *Queries) LastRun(ctx context.Context, conversationID uuid.UUID) (Run, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -930,9 +1021,9 @@ func (q *Queries) LastTrackerExternalID(ctx context.Context, tenantSlug string) 
 const leaseNext = `-- name: LeaseNext :one
 UPDATE runs SET state='running', lease_owner=$1, lease_until=$2, updated_at=$3
 WHERE id = (SELECT id FROM runs
-            WHERE state='queued' OR (state='running' AND lease_until < $3)
+            WHERE state='queued' OR (state='running' AND lease_until < $3 AND NOT cancel_requested)
             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
-RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
 `
 
 type LeaseNextParams struct {
@@ -964,6 +1055,7 @@ func (q *Queries) LeaseNext(ctx context.Context, arg LeaseNextParams) (Run, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -1076,7 +1168,7 @@ func (q *Queries) ListEvents(ctx context.Context, runID uuid.UUID) ([]Event, err
 }
 
 const listFinishedRuns = `-- name: ListFinishedRuns :many
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs WHERE conversation_id = $1 AND result <> ''
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs WHERE conversation_id = $1 AND result <> ''
   AND state IN ('succeeded', 'failed', 'cancelled') ORDER BY created_at, id
 `
 
@@ -1109,6 +1201,7 @@ func (q *Queries) ListFinishedRuns(ctx context.Context, conversationID uuid.UUID
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.CancelRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1192,7 +1285,7 @@ func (q *Queries) ListProfiles(ctx context.Context, tenantSlug string) ([]Profil
 }
 
 const listProjectRuns = `-- name: ListProjectRuns :many
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs
 WHERE tenant_id = $1 AND project_id = $2
   AND ($3::text = '' OR ticket_ref = $3)
   AND ($4::text = '' OR state = $4)
@@ -1249,6 +1342,7 @@ func (q *Queries) ListProjectRuns(ctx context.Context, arg ListProjectRunsParams
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.CancelRequested,
 		); err != nil {
 			return nil, err
 		}

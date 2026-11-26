@@ -105,3 +105,19 @@ func (s *Service) GetRun(ctx context.Context, tenant string, projectID, runID uu
 	}
 	return s.store.GetProjectRun(ctx, tenant, projectID, runID)
 }
+
+// CancelRun cancels a run of a project of the tenant. ErrNotFound as GetRun;
+// router.ErrRunFinished when the run already ended.
+func (s *Service) CancelRun(ctx context.Context, tenant string, projectID, runID uuid.UUID) error {
+	run, _, err := s.GetRun(ctx, tenant, projectID, runID)
+	if err != nil {
+		return err
+	}
+	if router.Finished(run.State) {
+		return fmt.Errorf("cancel run %s: %w", runID, router.ErrRunFinished)
+	}
+	if s.cancelRun == nil {
+		return fmt.Errorf("cancel run %s: %w", runID, ErrUnavailable)
+	}
+	return s.cancelRun(ctx, &run, router.CancelByAPI)
+}
