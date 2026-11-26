@@ -215,9 +215,10 @@ func (h *hangingStream) RecvMsg(any) error {
 
 type fakeCodeHost struct {
 	pluginv1.UnimplementedCodeHostAdapterServer
-	withToken bool
-	revokeErr error
-	revoked   []string
+	withToken   bool
+	invalidCode codes.Code // answer to the garbage credential; zero means Unauthenticated
+	revokeErr   error
+	revoked     []string
 }
 
 func (f *fakeCodeHost) RevokeRepoCredentials(_ context.Context, req *pluginv1.RevokeRepoCredentialsRequest) (*pluginv1.RevokeRepoCredentialsResponse, error) {
@@ -234,6 +235,9 @@ func (f *fakeCodeHost) IssueRepoCredentials(_ context.Context, req *pluginv1.Iss
 		return nil, status.Error(codes.InvalidArgument, "no credential")
 	}
 	if string(req.GetCredentials()[0].GetData()) == string(invalidCredential) {
+		if f.invalidCode != codes.OK {
+			return nil, status.Error(f.invalidCode, "bad credential")
+		}
 		return nil, status.Error(codes.Unauthenticated, "bad credential")
 	}
 	if !strings.HasPrefix(req.GetRepos()[0], "acme/") {
@@ -276,4 +280,8 @@ func TestRunReportsRevokeError(t *testing.T) {
 	fake := &fakeCodeHost{withToken: true, revokeErr: errors.New("boom")}
 
 	assertOnly(t, runCodeHostTarget(t, fake), "repo-credentials")
+}
+
+func TestRunReportsCodeHostInvalidCredentialAccepted(t *testing.T) {
+	assertOnly(t, runCodeHostTarget(t, &fakeCodeHost{withToken: true, invalidCode: codes.Internal}), "invalid-credential")
 }
