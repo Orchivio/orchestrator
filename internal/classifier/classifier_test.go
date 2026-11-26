@@ -175,3 +175,20 @@ func TestRoleMatchesSystemID(t *testing.T) {
 		t.Fatal("system must be part of the identity")
 	}
 }
+
+func TestIDEntryMatchesSystemCaseInsensitively(t *testing.T) {
+	p := fixture()
+	p.Roles.Tasks = []string{"Jira:id:5b10"}
+	if !HasTasksRole(p, Identities("jira", &pluginv1.Actor{Id: "5b10"})) {
+		t.Fatal("the system part must match regardless of case")
+	}
+}
+
+func TestLabelsWithIDLikeFormMatchCaseInsensitively(t *testing.T) {
+	p := fixture()
+	p.Classifier.QuestionLabels = []string{"orchivio:id:Frage"}
+	d := Classify(p, Input{Trigger: "assigned", Labels: []string{"orchivio:id:frage"}, Actors: []string{"dev@x"}})
+	if d.Kind != KindQuestion {
+		t.Fatalf("got %+v; labels must keep matching case-insensitively", d)
+	}
+}
