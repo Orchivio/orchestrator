@@ -123,6 +123,7 @@ func TestSandboxEgressRoutesValidation(t *testing.T) {
 		{"bad route name", func(p *Project) { p.Routes = []Route{{Name: "Nexus", URL: okRoute.URL}} }, []string{"routes[0].name"}},
 		{"duplicate route name", func(p *Project) { p.Routes = []Route{okRoute, okRoute} }, []string{"routes[1].name"}},
 		{"http url", func(p *Project) { p.Routes = []Route{{Name: "nexus", URL: "http://x"}} }, []string{"routes[0].url"}},
+		{"credentials in url", func(p *Project) { p.Routes = []Route{{Name: "nexus", URL: "https://user:pw@nexus.example.com/"}} }, []string{"routes[0].url"}},
 		{"basic without username", func(p *Project) {
 			p.Routes = []Route{{Name: "nexus", URL: okRoute.URL, Auth: &RouteAuth{Type: AuthBasic}}}
 		}, []string{"routes[0].auth.username"}},

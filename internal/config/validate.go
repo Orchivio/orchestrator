@@ -131,6 +131,8 @@ func validateRoutes(routes []Route, add addFunc) {
 		seen[r.Name] = true
 		if u, err := url.Parse(r.URL); err != nil || u.Scheme != "https" || u.Host == "" {
 			add(prefix+".url", "must be an https URL")
+		} else if u.User != nil {
+			add(prefix+".url", "must not contain credentials; use auth")
 		}
 		if r.Auth != nil {
 			validateRouteAuth(*r.Auth, prefix+".auth", add)
