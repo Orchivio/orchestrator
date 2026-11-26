@@ -325,8 +325,13 @@ paths:
       summary: Create or renew the connection's webhook secret; the secret is shown only in this response
       description: >
         The provider posts to the returned URL (POST {ORCHIVIO_PUBLIC_URL}/hooks/{adapter}/{connectionId}, no API token,
-        body at most 1 MiB; answers 204 handled or ignored, 401 bad signature, 404 unknown or inactive connection).
-        Renewing invalidates the previous secret.
+        body at most 1 MiB). That endpoint lies outside this API and answers without a body: 204 handled or
+        ignored (also a delivery the adapter attributes to another connection), 400 unreadable body or payload
+        refused by the adapter, 401 bad signature, 404 unknown, inactive or unassigned connection or no webhook,
+        413 body over 1 MiB, 502 adapter error, 503 adapter or connection store unavailable. App-wide adapters
+        receive POST {ORCHIVIO_PUBLIC_URL}/hooks/{adapter} with the same codes; a delivery for no usable
+        connection is 204. Renewing invalidates the previous secret. An adapter without webhook support is 422
+        (field webhook).
       operationId: enableWebhook
       responses:
         "200":
@@ -341,6 +346,7 @@ paths:
                   secret: {type: string, description: 32 random bytes, base64url; never shown again}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
         "503": {$ref: "#/components/responses/Unavailable"}
     delete:
       summary: Turn off webhooks for the connection; deliveries are refused and polling returns to its normal pace
