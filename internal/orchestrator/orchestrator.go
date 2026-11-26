@@ -234,16 +234,34 @@ func (o *Orchestrator) owned(ctx context.Context, workerID string, runID uuid.UU
 
 // Complete finishes a run according to the worker's outcome. Agent text is
 // redacted once here and only the redacted form is stored or forwarded.
+// Credentials are revoked and the follow-up started outside the lock, so slow
+// adapter calls do not hold up other runs' completion.
 func (o *Orchestrator) Complete(ctx context.Context, req *workerv1.CompleteRunRequest) error {
+	run, err := o.transition(ctx, req)
+	if err != nil {
+		return err
+	}
+	if run.State != router.StateWaitingForInput {
+		// ponytail: a waiting run keeps its credentials until it finishes or they expire
+		o.revokeIssued(ctx, run)
+		if err := o.followUp(ctx, run.ConversationID); err != nil {
+			slog.Error("follow-up after run failed", "run", run.ID, "error", err)
+		}
+	}
+	return nil
+}
+
+// transition moves the run to the state the worker's outcome calls for.
+func (o *Orchestrator) transition(ctx context.Context, req *workerv1.CompleteRunRequest) (*router.Run, error) {
 	o.completeMu.Lock()
 	defer o.completeMu.Unlock()
 	runID, err := uuid.Parse(req.GetRunId())
 	if err != nil {
-		return fmt.Errorf("run id %q: %w", req.GetRunId(), err)
+		return nil, fmt.Errorf("run id %q: %w", req.GetRunId(), err)
 	}
 	run, err := o.owned(ctx, req.GetWorkerId(), runID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	run.SessionID = req.GetSessionId()
 	text := redact.String(req.GetText())
@@ -265,19 +283,12 @@ func (o *Orchestrator) Complete(ctx context.Context, req *workerv1.CompleteRunRe
 	case workerv1.CompleteRunRequest_FAILED:
 		err = o.finish(ctx, run, router.StateFailed, text, milestoneResult, abortedPrefix+text)
 	default:
-		return fmt.Errorf("run %s: %w: %v", runID, ErrInvalidOutcome, req.GetOutcome())
+		return nil, fmt.Errorf("run %s: %w: %v", runID, ErrInvalidOutcome, req.GetOutcome())
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if run.State != router.StateWaitingForInput {
-		// ponytail: a waiting run keeps its credentials until it finishes or they expire
-		o.revokeIssued(ctx, run)
-		if err := o.followUp(ctx, run.ConversationID); err != nil {
-			slog.Error("follow-up after run failed", "run", run.ID, "error", err)
-		}
-	}
-	return nil
+	return run, nil
 }
 
 // addQuestion keeps the agent's question as a history row of its own, so the

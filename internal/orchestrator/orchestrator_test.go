@@ -102,6 +102,9 @@ type fakeHost struct {
 	credCalls int
 	revoked   []string
 	unbounded int // RevokeRepoCredentials calls without deadline
+	// heldLock, when set, reports whether a revoke ran under the completion lock.
+	heldLock func() bool
+	underLock int
 	prs       []*pluginv1.OpenPullRequestRequest
 	prErr     error
 	failRepo  string
@@ -114,6 +117,9 @@ func (h *fakeHost) IssueRepoCredentials(context.Context, string, []string, bool)
 func (h *fakeHost) RevokeRepoCredentials(ctx context.Context, _, id string) error {
 	if _, ok := ctx.Deadline(); !ok {
 		h.unbounded++
+	}
+	if h.heldLock != nil && h.heldLock() {
+		h.underLock++
 	}
 	h.revoked = append(h.revoked, id)
 	return nil
@@ -649,6 +655,29 @@ func TestCredentialsRevokedAfterComplete(t *testing.T) {
 	}
 	if succeeded.host.unbounded+failed.host.unbounded != 0 {
 		t.Errorf("revoke calls without deadline: %d", succeeded.host.unbounded+failed.host.unbounded)
+	}
+}
+
+func TestRevokeRunsOutsideCompletionLock(t *testing.T) {
+	f := newFixture(t, "question")
+	f.host.heldLock = func() bool {
+		if f.o.completeMu.TryLock() {
+			f.o.completeMu.Unlock()
+			return false
+		}
+		return true
+	}
+	f.lease(t)
+	if _, err := f.o.Credentials(context.Background(), "w1", f.run.ID, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.complete("w1", workerv1.CompleteRunRequest_ANSWERED, "x", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(f.host.revoked) != 1 || f.host.underLock != 0 {
+		t.Fatalf("revoked = %v, under lock = %d", f.host.revoked, f.host.underLock)
 	}
 }
 
