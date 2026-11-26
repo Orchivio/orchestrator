@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	CodeHostAdapter_GetCapabilities_FullMethodName       = "/orchivio.plugin.v1.CodeHostAdapter/GetCapabilities"
+	CodeHostAdapter_HandleWebhook_FullMethodName         = "/orchivio.plugin.v1.CodeHostAdapter/HandleWebhook"
 	CodeHostAdapter_IssueRepoCredentials_FullMethodName  = "/orchivio.plugin.v1.CodeHostAdapter/IssueRepoCredentials"
 	CodeHostAdapter_StreamEvents_FullMethodName          = "/orchivio.plugin.v1.CodeHostAdapter/StreamEvents"
 	CodeHostAdapter_RevokeRepoCredentials_FullMethodName = "/orchivio.plugin.v1.CodeHostAdapter/RevokeRepoCredentials"
@@ -36,6 +37,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type CodeHostAdapterClient interface {
 	GetCapabilities(ctx context.Context, in *GetCapabilitiesRequest, opts ...grpc.CallOption) (*Capabilities, error)
+	HandleWebhook(ctx context.Context, in *HandleWebhookRequest, opts ...grpc.CallOption) (*CodeHostWebhookResponse, error)
 	IssueRepoCredentials(ctx context.Context, in *IssueRepoCredentialsRequest, opts ...grpc.CallOption) (*RepoCredentials, error)
 	StreamEvents(ctx context.Context, in *StreamCodeHostEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[CodeHostEvent], error)
 	RevokeRepoCredentials(ctx context.Context, in *RevokeRepoCredentialsRequest, opts ...grpc.CallOption) (*RevokeRepoCredentialsResponse, error)
@@ -59,6 +61,16 @@ func (c *codeHostAdapterClient) GetCapabilities(ctx context.Context, in *GetCapa
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Capabilities)
 	err := c.cc.Invoke(ctx, CodeHostAdapter_GetCapabilities_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *codeHostAdapterClient) HandleWebhook(ctx context.Context, in *HandleWebhookRequest, opts ...grpc.CallOption) (*CodeHostWebhookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CodeHostWebhookResponse)
+	err := c.cc.Invoke(ctx, CodeHostAdapter_HandleWebhook_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +181,7 @@ func (c *codeHostAdapterClient) CheckAccess(ctx context.Context, in *CheckAccess
 // for forward compatibility.
 type CodeHostAdapterServer interface {
 	GetCapabilities(context.Context, *GetCapabilitiesRequest) (*Capabilities, error)
+	HandleWebhook(context.Context, *HandleWebhookRequest) (*CodeHostWebhookResponse, error)
 	IssueRepoCredentials(context.Context, *IssueRepoCredentialsRequest) (*RepoCredentials, error)
 	StreamEvents(*StreamCodeHostEventsRequest, grpc.ServerStreamingServer[CodeHostEvent]) error
 	RevokeRepoCredentials(context.Context, *RevokeRepoCredentialsRequest) (*RevokeRepoCredentialsResponse, error)
@@ -190,6 +203,9 @@ type UnimplementedCodeHostAdapterServer struct{}
 
 func (UnimplementedCodeHostAdapterServer) GetCapabilities(context.Context, *GetCapabilitiesRequest) (*Capabilities, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetCapabilities not implemented")
+}
+func (UnimplementedCodeHostAdapterServer) HandleWebhook(context.Context, *HandleWebhookRequest) (*CodeHostWebhookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method HandleWebhook not implemented")
 }
 func (UnimplementedCodeHostAdapterServer) IssueRepoCredentials(context.Context, *IssueRepoCredentialsRequest) (*RepoCredentials, error) {
 	return nil, status.Error(codes.Unimplemented, "method IssueRepoCredentials not implemented")
@@ -253,6 +269,24 @@ func _CodeHostAdapter_GetCapabilities_Handler(srv interface{}, ctx context.Conte
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(CodeHostAdapterServer).GetCapabilities(ctx, req.(*GetCapabilitiesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CodeHostAdapter_HandleWebhook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HandleWebhookRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CodeHostAdapterServer).HandleWebhook(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CodeHostAdapter_HandleWebhook_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CodeHostAdapterServer).HandleWebhook(ctx, req.(*HandleWebhookRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -422,6 +456,10 @@ var CodeHostAdapter_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetCapabilities",
 			Handler:    _CodeHostAdapter_GetCapabilities_Handler,
+		},
+		{
+			MethodName: "HandleWebhook",
+			Handler:    _CodeHostAdapter_HandleWebhook_Handler,
 		},
 		{
 			MethodName: "IssueRepoCredentials",

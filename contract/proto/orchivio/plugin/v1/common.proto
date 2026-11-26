@@ -16,6 +16,15 @@ message Capabilities {
   bool supports_webhooks = 7;
   repeated ConnectField connect_fields = 8; // empty = OAuth only
   bool supports_review_events = 9;
+  bool supports_oauth_connect = 10;
+}
+
+message HandleWebhookRequest {
+  Credential credential = 1;       // empty for app-wide webhooks
+  map<string, string> headers = 2; // lower-case names
+  bytes body = 3;
+  string query_token = 4;          // ?token=... from the URL, if any
+  string secret = 5;               // connection's webhook secret (empty for app-wide)
 }
 
 message ConnectField {

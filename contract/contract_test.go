@@ -117,3 +117,44 @@ func TestV04ServicesHaveNewRPCs(t *testing.T) {
 		t.Error("CodeHostAdapter.RevokeRepoCredentials missing")
 	}
 }
+
+func TestV05FieldNumbersAreStable(t *testing.T) {
+	cases := []struct {
+		msg   protoreflect.MessageDescriptor
+		field protoreflect.Name
+		num   protoreflect.FieldNumber
+	}{
+		{(&pluginv1.HandleWebhookRequest{}).ProtoReflect().Descriptor(), "credential", 1},
+		{(&pluginv1.HandleWebhookRequest{}).ProtoReflect().Descriptor(), "headers", 2},
+		{(&pluginv1.HandleWebhookRequest{}).ProtoReflect().Descriptor(), "body", 3},
+		{(&pluginv1.HandleWebhookRequest{}).ProtoReflect().Descriptor(), "query_token", 4},
+		{(&pluginv1.HandleWebhookRequest{}).ProtoReflect().Descriptor(), "secret", 5},
+		{(&pluginv1.TrackerWebhookResponse{}).ProtoReflect().Descriptor(), "events", 1},
+		{(&pluginv1.TrackerWebhookResponse{}).ProtoReflect().Descriptor(), "external_id", 2},
+		{(&pluginv1.CodeHostWebhookResponse{}).ProtoReflect().Descriptor(), "events", 1},
+		{(&pluginv1.CodeHostWebhookResponse{}).ProtoReflect().Descriptor(), "external_id", 2},
+		{(&pluginv1.StreamEventsRequest{}).ProtoReflect().Descriptor(), "poll_interval_seconds", 3},
+		{(&pluginv1.StreamCodeHostEventsRequest{}).ProtoReflect().Descriptor(), "poll_interval_seconds", 3},
+		{(&pluginv1.Capabilities{}).ProtoReflect().Descriptor(), "supports_oauth_connect", 10},
+	}
+	for _, c := range cases {
+		f := c.msg.Fields().ByName(c.field)
+		if f == nil || f.Number() != c.num {
+			t.Errorf("%s.%s: got %v, want number %d", c.msg.Name(), c.field, f, c.num)
+		}
+	}
+	if got := pluginv1.TrackerEvent_UNASSIGNED.Number(); got != 3 {
+		t.Errorf("TrackerEvent.UNASSIGNED = %d, want 3", got)
+	}
+}
+
+func TestV05ServicesHaveHandleWebhook(t *testing.T) {
+	tracker := pluginv1.File_orchivio_plugin_v1_tracker_proto.Services().ByName("TrackerAdapter")
+	host := pluginv1.File_orchivio_plugin_v1_codehost_proto.Services().ByName("CodeHostAdapter")
+	for name, svc := range map[string]protoreflect.ServiceDescriptor{"TrackerAdapter": tracker, "CodeHostAdapter": host} {
+		m := svc.Methods().ByName("HandleWebhook")
+		if m == nil || m.IsStreamingClient() || m.IsStreamingServer() {
+			t.Errorf("%s.HandleWebhook must exist and be unary", name)
+		}
+	}
+}
