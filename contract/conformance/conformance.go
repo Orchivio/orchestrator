@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,19 +58,39 @@ var cancelDeadline = 5 * time.Second
 // settleTime is how long a fresh stream may run before cancel, so an immediate server error is seen.
 var settleTime = 300 * time.Millisecond
 
+// eventTimeout is how long the stable-external-id stream may take to deliver the first event.
+var eventTimeout = 20 * time.Second
+
+// repollWindow is how long that stream is read after the first event: at least one more
+// poll at eventPollSeconds, so a re-keyed copy of the event shows up.
+var repollWindow = 2500 * time.Millisecond
+
+// eventPollSeconds is the poll interval the stable-external-id stream asks for.
+const eventPollSeconds = 1
+
 // dialOptions are extra dial options; a seam for tests.
 var dialOptions []grpc.DialOption
 
 // Target describes the adapter under test. Status is the status used for the
 // SetStatus double call; when empty that check is skipped and Notify (if set)
 // is told. The set-status check MUTATES the ticket: it really sets Status.
+//
+// ExpectEvent says the adapter's system holds exactly one event for the ticket's
+// project or the repo (an adapter's conformance fake does); it enables the
+// stable-external-id check. WebhookSecret, WebhookBody and WebhookHeaders are a
+// validly signed webhook for the HandleWebhook checks when supports_webhooks is set.
+// The JSON line an adapter's conformance build prints decodes into a Target.
 type Target struct {
-	Addr, Kind string
-	Credential []byte
-	Ticket     string
-	Repo       string
-	Status     string
-	Notify     func(message string) // optional; receives non-failure notes such as skipped checks
+	Addr, Kind     string
+	Credential     []byte
+	Ticket         string
+	Repo           string
+	Status         string
+	ExpectEvent    bool
+	WebhookSecret  string
+	WebhookBody    []byte
+	WebhookHeaders map[string]string
+	Notify         func(message string) `json:"-"` // optional; receives non-failure notes such as skipped checks
 }
 
 // Failure is one violated contract rule.
@@ -164,9 +185,97 @@ func (c *collector) expectCancel(ctx context.Context, open func(context.Context)
 	}
 }
 
+// expectStableIDs reads a fresh stream polling every eventPollSeconds: the first
+// event, then everything within repollWindow. The system holds exactly one event,
+// so another id is that event re-keyed by a later poll, which defeats the
+// orchestrator's dedup. Repeating the same id, or not repeating it, conforms.
+func (c *collector) expectStableIDs(ctx context.Context, t Target, open func(context.Context) (func() (string, error), error)) {
+	const check = "stable-external-id"
+	if !t.ExpectEvent {
+		return
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	recv, err := open(streamCtx)
+	if err != nil {
+		c.add(check, "open stream: %v", err)
+		return
+	}
+	ids, ended := make(chan string), make(chan error, 1)
+	go func() {
+		for {
+			id, err := recv()
+			if err != nil {
+				ended <- err
+				return
+			}
+			select {
+			case ids <- id:
+			case <-streamCtx.Done():
+				return
+			}
+		}
+	}()
+	timeout := time.NewTimer(eventTimeout)
+	defer timeout.Stop()
+	var first string
+	select {
+	case first = <-ids:
+	case err := <-ended:
+		c.add(check, "stream ended before the first event: %v", err)
+		return
+	case <-timeout.C:
+		c.add(check, "no event within %s", eventTimeout)
+		return
+	}
+	if first == "" {
+		c.add(check, "event without external_id")
+		return
+	}
+	window := time.NewTimer(repollWindow)
+	defer window.Stop()
+	for {
+		select {
+		case id := <-ids:
+			if id != first {
+				c.add(check, "the one event came again as %q, first as %q", id, first)
+				return
+			}
+		case err := <-ended:
+			c.add(check, "stream ended after the first event: %v", err)
+			return
+		case <-window.C:
+			return
+		}
+	}
+}
+
+// expectWebhook sends the target's signed webhook, then a forged one (body
+// changed, wrong secret) that must be refused with Unauthenticated.
+func (c *collector) expectWebhook(t Target, supported bool, handle func(*pluginv1.HandleWebhookRequest) error) {
+	if !supported {
+		return
+	}
+	if t.WebhookBody == nil {
+		if t.Notify != nil {
+			t.Notify("SKIP webhook: supports_webhooks is set but no webhook body was given")
+		}
+		return
+	}
+	cred := &pluginv1.Credential{Data: t.Credential}
+	req := &pluginv1.HandleWebhookRequest{Credential: cred, Credentials: []*pluginv1.Credential{cred},
+		Headers: t.WebhookHeaders, Body: t.WebhookBody, Secret: t.WebhookSecret}
+	if err := handle(req); err != nil {
+		c.add("webhook-valid", "validly signed webhook refused: %v", err)
+	}
+	req.Body = append(slices.Clone(t.WebhookBody), ' ')
+	req.Secret = t.WebhookSecret + "-forged"
+	c.expectCode("webhook-invalid", handle(req), codes.Unauthenticated)
+}
+
 func runTracker(ctx context.Context, client pluginv1.TrackerAdapterClient, t Target) []Failure {
 	var c collector
-	caps, err := client.GetCapabilities(ctx, &pluginv1.GetCapabilitiesRequest{})
+	caps, err := client.GetCapabilities(ctx, &pluginv1.GetCapabilitiesRequest{}, grpc.WaitForReady(true))
 	if err != nil {
 		return []Failure{{"capabilities", err.Error()}}
 	}
@@ -189,6 +298,14 @@ func runTracker(ctx context.Context, client pluginv1.TrackerAdapterClient, t Tar
 	if project, _, found := strings.Cut(t.Ticket, "-"); found {
 		keys = []string{project}
 	}
+	// before the cancel check: adapters with process-wide cursors hand the event to the first stream only
+	c.expectStableIDs(ctx, t, func(sctx context.Context) (func() (string, error), error) {
+		stream, err := client.StreamEvents(sctx, &pluginv1.StreamEventsRequest{ProjectKeys: keys, Credential: cred, PollIntervalSeconds: eventPollSeconds})
+		if err != nil {
+			return nil, err
+		}
+		return func() (string, error) { ev, err := stream.Recv(); return ev.GetExternalId(), err }, nil
+	})
 	c.expectCancel(ctx, func(sctx context.Context) (func() error, error) {
 		stream, err := client.StreamEvents(sctx, &pluginv1.StreamEventsRequest{ProjectKeys: keys, Credential: cred})
 		if err != nil {
@@ -196,12 +313,16 @@ func runTracker(ctx context.Context, client pluginv1.TrackerAdapterClient, t Tar
 		}
 		return func() error { _, err := stream.Recv(); return err }, nil
 	})
+	c.expectWebhook(t, caps.GetSupportsWebhooks(), func(req *pluginv1.HandleWebhookRequest) error {
+		_, err := client.HandleWebhook(ctx, req)
+		return err
+	})
 	return c
 }
 
 func runCodeHost(ctx context.Context, client pluginv1.CodeHostAdapterClient, t Target) []Failure {
 	var c collector
-	caps, err := client.GetCapabilities(ctx, &pluginv1.GetCapabilitiesRequest{})
+	caps, err := client.GetCapabilities(ctx, &pluginv1.GetCapabilitiesRequest{}, grpc.WaitForReady(true))
 	if err != nil {
 		return []Failure{{"capabilities", err.Error()}}
 	}
@@ -229,12 +350,23 @@ func runCodeHost(ctx context.Context, client pluginv1.CodeHostAdapterClient, t T
 		}
 	}
 
+	c.expectStableIDs(ctx, t, func(sctx context.Context) (func() (string, error), error) {
+		stream, err := client.StreamEvents(sctx, &pluginv1.StreamCodeHostEventsRequest{Repos: []string{t.Repo}, Credentials: creds, PollIntervalSeconds: eventPollSeconds})
+		if err != nil {
+			return nil, err
+		}
+		return func() (string, error) { ev, err := stream.Recv(); return ev.GetExternalId(), err }, nil
+	})
 	c.expectCancel(ctx, func(sctx context.Context) (func() error, error) {
 		stream, err := client.StreamEvents(sctx, &pluginv1.StreamCodeHostEventsRequest{Repos: []string{t.Repo}, Credentials: creds})
 		if err != nil {
 			return nil, err
 		}
 		return func() error { _, err := stream.Recv(); return err }, nil
+	})
+	c.expectWebhook(t, caps.GetSupportsWebhooks(), func(req *pluginv1.HandleWebhookRequest) error {
+		_, err := client.HandleWebhook(ctx, req)
+		return err
 	})
 	return c
 }

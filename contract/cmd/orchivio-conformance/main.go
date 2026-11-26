@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -13,15 +14,27 @@ import (
 
 func main() {
 	var target conformance.Target
-	var credentialFile string
+	var credentialFile, targetFile string
 	flag.StringVar(&target.Addr, "addr", "", "adapter address host:port")
 	flag.StringVar(&target.Kind, "kind", "", "tracker or codehost")
 	flag.StringVar(&credentialFile, "credential-file", "", "file with the credential bytes")
 	flag.StringVar(&target.Ticket, "ticket", "", "existing ticket reference (tracker)")
 	flag.StringVar(&target.Repo, "repo", "", "existing repository (codehost)")
 	flag.StringVar(&target.Status, "status", "", "status for the SetStatus check (tracker, optional)")
+	flag.StringVar(&targetFile, "target-file", "", "JSON line printed by an adapter's conformance build (ORCHIVIO_CONFORMANCE_FAKE=1); its values win over flags")
 	timeout := flag.Duration("timeout", time.Minute, "overall time limit")
 	flag.Parse()
+
+	if targetFile != "" {
+		data, err := os.ReadFile(targetFile)
+		if err == nil {
+			err = json.Unmarshal(data, &target)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "target-file:", err)
+			os.Exit(2)
+		}
+	}
 
 	if message := missingFlag(target); message != "" {
 		fmt.Fprintln(os.Stderr, message)

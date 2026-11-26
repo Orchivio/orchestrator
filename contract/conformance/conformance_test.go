@@ -2,6 +2,9 @@ package conformance
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net"
 	"strings"
@@ -31,7 +34,11 @@ type fakeTracker struct {
 	contractBroken bool
 	nameless       bool
 	alwaysChanged  bool
-	streamErr      error // returned at once by StreamEvents when set
+	streamErr      error    // returned at once by StreamEvents when set
+	events         []string // external ids sent on every stream, in order
+	webhooks       bool     // supports_webhooks
+	webhookAll     bool     // HandleWebhook accepts any signature
+	webhookNone    bool     // HandleWebhook rejects every signature
 	statusSeen     atomic.Bool
 }
 
@@ -47,6 +54,7 @@ func (f *fakeTracker) GetCapabilities(context.Context, *pluginv1.GetCapabilities
 		ContractVersion:      version,
 		AdapterName:          "fake",
 		SupportsStatusUpdate: true,
+		SupportsWebhooks:     f.webhooks,
 		ConnectFields:        []*pluginv1.ConnectField{{Name: fieldName}},
 	}, nil
 }
@@ -78,6 +86,11 @@ func (f *fakeTracker) SetStatus(context.Context, *pluginv1.SetStatusRequest) (*p
 func (f *fakeTracker) StreamEvents(_ *pluginv1.StreamEventsRequest, stream grpc.ServerStreamingServer[pluginv1.TrackerEvent]) error {
 	if f.streamErr != nil {
 		return f.streamErr
+	}
+	for _, id := range f.events {
+		if err := stream.Send(&pluginv1.TrackerEvent{ExternalId: id}); err != nil {
+			return err
+		}
 	}
 	<-stream.Context().Done()
 	return stream.Context().Err()
@@ -295,5 +308,90 @@ func TestUnknownRepoKeepsTheKnownRepoForm(t *testing.T) {
 		if got := unknownRepo(known); got != want {
 			t.Errorf("unknownRepo(%q) = %q, want %q", known, got, want)
 		}
+	}
+}
+
+func (f *fakeTracker) HandleWebhook(_ context.Context, req *pluginv1.HandleWebhookRequest) (*pluginv1.TrackerWebhookResponse, error) {
+	valid := req.GetHeaders()["x-signature"] == sign(req.GetSecret(), req.GetBody())
+	if f.webhookNone || (!valid && !f.webhookAll) {
+		return nil, status.Error(codes.Unauthenticated, "invalid signature")
+	}
+	return &pluginv1.TrackerWebhookResponse{}, nil
+}
+
+func sign(secret string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func shortEventWindows(t *testing.T) {
+	oldTimeout, oldWindow := eventTimeout, repollWindow
+	t.Cleanup(func() { eventTimeout, repollWindow = oldTimeout, oldWindow })
+	eventTimeout, repollWindow = 2*time.Second, 200*time.Millisecond
+}
+
+func TestRunChecksStableExternalIDs(t *testing.T) {
+	shortEventWindows(t)
+	for name, tc := range map[string]struct {
+		events []string
+		want   []string
+	}{
+		"same id twice conforms":  {events: []string{"comment:1", "comment:1"}, want: []string{}},
+		"re-keyed event fails":    {events: []string{"comment:1@t1", "comment:1@t2"}, want: []string{"stable-external-id"}},
+		"no event at all fails":   {events: nil, want: []string{"stable-external-id"}},
+		"empty external id fails": {events: []string{""}, want: []string{"stable-external-id"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.events == nil {
+				eventTimeout = 100 * time.Millisecond
+			}
+			target := trackerTarget(t, &fakeTracker{notFoundCode: codes.NotFound, events: tc.events})
+			target.ExpectEvent = true
+
+			got := checks(Run(context.Background(), target))
+
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("got failures %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunChecksWebhookSignature(t *testing.T) {
+	body := []byte(`{"event":"comment"}`)
+	for name, tc := range map[string]struct {
+		fake *fakeTracker
+		want []string
+	}{
+		"verifying adapter conforms":   {fake: &fakeTracker{webhooks: true}, want: []string{}},
+		"accepting any signature":      {fake: &fakeTracker{webhooks: true, webhookAll: true}, want: []string{"webhook-invalid"}},
+		"rejecting a valid signature":  {fake: &fakeTracker{webhooks: true, webhookNone: true}, want: []string{"webhook-valid"}},
+		"no webhooks, nothing checked": {fake: &fakeTracker{webhookNone: true}, want: []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.fake.notFoundCode = codes.NotFound
+			target := trackerTarget(t, tc.fake)
+			target.WebhookSecret, target.WebhookBody = "hook-secret", body
+			target.WebhookHeaders = map[string]string{"x-signature": sign("hook-secret", body)}
+
+			got := checks(Run(context.Background(), target))
+
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("got failures %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunNotifiesWhenWebhookBodyMissing(t *testing.T) {
+	target := trackerTarget(t, &fakeTracker{notFoundCode: codes.NotFound, webhooks: true})
+	var notes []string
+	target.Notify = func(message string) { notes = append(notes, message) }
+
+	failures := Run(context.Background(), target)
+
+	if len(failures) != 0 || len(notes) != 1 || !strings.HasPrefix(notes[0], "SKIP webhook") {
+		t.Fatalf("expected no failures and one webhook note, got %v / %v", failures, notes)
 	}
 }
