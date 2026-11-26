@@ -61,7 +61,7 @@ func (r *Router) HandleReview(ctx context.Context, tenant string, ev *pluginv1.C
 		slog.Debug("review comment on run without configured project dropped", "tenant", tenant, "run", run.ID)
 		return nil
 	}
-	if project.EffectiveReviewTrigger() == config.ReviewTriggerMention && !ev.GetMentionsBot() {
+	if project.EffectiveReviewTrigger() == config.TriggerMention && !ev.GetMentionsBot() {
 		return nil
 	}
 	actors := classifier.Identities(system, ev.GetActor())

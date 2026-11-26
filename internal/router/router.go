@@ -68,7 +68,7 @@ func (r *Router) Handle(ctx context.Context, tenant string, ev *pluginv1.Tracker
 	if err != nil {
 		return fmt.Errorf("find conversation %s: %w", ev.GetTicketRef(), err)
 	}
-	trigger, relevant := triggerFor(ev, conv != nil, project.EffectiveCommentTrigger() == config.CommentTriggerMention)
+	trigger, relevant := triggerFor(ev, conv != nil, project.EffectiveCommentTrigger() == config.TriggerMention)
 	if !relevant {
 		return nil
 	}

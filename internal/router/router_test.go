@@ -770,16 +770,19 @@ func finishedConversation(t *testing.T, trigger string) *fixture {
 }
 
 func TestCommentTriggerMentionIgnoresPlainComment(t *testing.T) {
-	f := finishedConversation(t, config.CommentTriggerMention)
+	f := finishedConversation(t, config.TriggerMention)
 	handle(t, f, comment("e2", "noch was", false))
-	open, _ := f.s.OpenInputs(context.Background(), f.s.convs[0].ID)
+	open, err := f.s.OpenInputs(context.Background(), f.s.convs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(f.s.runs) != 1 || len(open) != 0 {
 		t.Fatalf("runs = %d, open inputs = %v", len(f.s.runs), open)
 	}
 }
 
 func TestCommentTriggerMentionAcceptsMention(t *testing.T) {
-	f := finishedConversation(t, config.CommentTriggerMention)
+	f := finishedConversation(t, config.TriggerMention)
 	handle(t, f, comment("e2", "@bot noch was", true))
 	if len(f.s.runs) != 2 || f.s.runs[1].State != StateQueued {
 		t.Fatalf("runs = %v", f.s.runs)
@@ -794,8 +797,18 @@ func TestCommentTriggerAnyKeepsPlainFollowUp(t *testing.T) {
 	}
 }
 
+func TestCommentTriggerAnyAcceptsAnswerWhileWaiting(t *testing.T) {
+	f := newFixtureWith(t, "", withCommentTrigger(config.TriggerAny))
+	handle(t, f, assigned("e1", actor))
+	f.tr.labels = []string{"repo:playground"}
+	handle(t, f, comment("e2", "Das Playground-Repo", false))
+	if len(f.s.runs) != 1 || f.s.runs[0].State != StateQueued {
+		t.Fatalf("runs = %v", f.s.runs)
+	}
+}
+
 func TestCommentTriggerMentionIgnoresAnswerWhileWaiting(t *testing.T) {
-	f := newFixtureWith(t, "", withCommentTrigger(config.CommentTriggerMention))
+	f := newFixtureWith(t, "", withCommentTrigger(config.TriggerMention))
 	handle(t, f, assigned("e1", actor))
 	f.tr.labels = []string{"repo:playground"}
 	handle(t, f, comment("e2", "Das Playground-Repo", false))

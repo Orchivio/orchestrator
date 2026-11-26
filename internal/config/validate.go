@@ -66,11 +66,11 @@ func ValidateProject(t Tenant, p Project) []FieldError {
 		}
 	}
 	validateStatusMap(p, add)
-	if rt := p.EffectiveReviewTrigger(); rt != ReviewTriggerMention && rt != ReviewTriggerAny {
-		add("reviewTrigger", "must be %q or %q", ReviewTriggerMention, ReviewTriggerAny)
+	if rt := p.EffectiveReviewTrigger(); rt != TriggerMention && rt != TriggerAny {
+		add("reviewTrigger", "must be %q or %q", TriggerMention, TriggerAny)
 	}
-	if ct := p.EffectiveCommentTrigger(); ct != CommentTriggerMention && ct != CommentTriggerAny {
-		add("commentTrigger", "must be %q or %q", CommentTriggerMention, CommentTriggerAny)
+	if ct := p.EffectiveCommentTrigger(); ct != TriggerMention && ct != TriggerAny {
+		add("commentTrigger", "must be %q or %q", TriggerMention, TriggerAny)
 	}
 	for _, list := range []struct {
 		field   string

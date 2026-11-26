@@ -61,29 +61,24 @@ type Project struct {
 	// StatusMap maps run states (see StatusMapStates) to tracker status names;
 	// states without an entry leave the ticket status alone.
 	StatusMap map[string]string
-	// ReviewTrigger is ReviewTriggerMention or ReviewTriggerAny; "" means mention.
+	// ReviewTrigger is TriggerMention or TriggerAny; "" means mention.
 	ReviewTrigger string
-	// CommentTrigger is CommentTriggerMention or CommentTriggerAny; "" means any.
+	// CommentTrigger is TriggerMention or TriggerAny; "" means any.
 	CommentTrigger string
 }
 
-// Values of Project.ReviewTrigger: which merge request comments start a run.
+// Values of Project.ReviewTrigger (which merge request comments start a run)
+// and Project.CommentTrigger (which tracker comments count in a ticket with a
+// conversation).
 const (
-	ReviewTriggerMention = "mention"
-	ReviewTriggerAny     = "any"
-)
-
-// Values of Project.CommentTrigger: which tracker comments count in a ticket
-// with a conversation. Same values as the review trigger.
-const (
-	CommentTriggerMention = ReviewTriggerMention
-	CommentTriggerAny     = ReviewTriggerAny
+	TriggerMention = "mention"
+	TriggerAny     = "any"
 )
 
 // EffectiveCommentTrigger returns CommentTrigger with the default applied.
 func (p Project) EffectiveCommentTrigger() string {
 	if p.CommentTrigger == "" {
-		return CommentTriggerAny
+		return TriggerAny
 	}
 	return p.CommentTrigger
 }
@@ -91,7 +86,7 @@ func (p Project) EffectiveCommentTrigger() string {
 // EffectiveReviewTrigger returns ReviewTrigger with the default applied.
 func (p Project) EffectiveReviewTrigger() string {
 	if p.ReviewTrigger == "" {
-		return ReviewTriggerMention
+		return TriggerMention
 	}
 	return p.ReviewTrigger
 }
