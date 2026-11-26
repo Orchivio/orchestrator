@@ -175,6 +175,16 @@ func (r *Registry) tenant(name string) (config.Tenant, error) {
 // the connection it came from; without an active tracker connection the
 // adapter is not called.
 func (r *Registry) trackerClient(ctx context.Context, tenant string) (pluginv1.TrackerAdapterClient, *pluginv1.Credential, uuid.UUID, error) {
+	c, cred, id, err := r.trackerConn(ctx, tenant)
+	if err != nil {
+		return nil, nil, uuid.Nil, err
+	}
+	return pluginv1.NewTrackerAdapterClient(c.cc), cred, id, nil
+}
+
+// trackerConn is trackerClient returning the checked conn, whose cached
+// capabilities the caller may read.
+func (r *Registry) trackerConn(ctx context.Context, tenant string) (*conn, *pluginv1.Credential, uuid.UUID, error) {
 	t, err := r.tenant(tenant)
 	if err != nil {
 		return nil, nil, uuid.Nil, err
@@ -182,11 +192,11 @@ func (r *Registry) trackerClient(ctx context.Context, tenant string) (pluginv1.T
 	if t.TrackerCredential == nil {
 		return nil, nil, uuid.Nil, fmt.Errorf("tenant %s has no active tracker connection", tenant)
 	}
-	cc, err := r.connFor(ctx, tenant, "tracker", t.Tracker.Address, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewTrackerAdapterClient(cc) })
+	c, err := r.checkedConn(ctx, tenant, "tracker", t.Tracker.Address, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewTrackerAdapterClient(cc) })
 	if err != nil {
 		return nil, nil, uuid.Nil, err
 	}
-	return pluginv1.NewTrackerAdapterClient(cc), &pluginv1.Credential{Data: t.TrackerCredential}, t.TrackerConnectionID, nil
+	return c, &pluginv1.Credential{Data: t.TrackerCredential}, t.TrackerConnectionID, nil
 }
 
 // AdapterName returns the adapter_name the tenant's adapter of kind ("tracker"
@@ -196,9 +206,15 @@ func (r *Registry) AdapterName(ctx context.Context, tenant, kind string) (string
 	if err != nil {
 		return "", err
 	}
-	ref, mk := t.Tracker, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewTrackerAdapterClient(cc) }
-	if kind == "codehost" {
+	var ref config.AdapterRef
+	var mk func(cc *grpc.ClientConn) capsClient
+	switch kind {
+	case "tracker":
+		ref, mk = t.Tracker, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewTrackerAdapterClient(cc) }
+	case "codehost":
 		ref, mk = t.CodeHost, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewCodeHostAdapterClient(cc) }
+	default:
+		return "", fmt.Errorf("unknown adapter kind %q", kind)
 	}
 	c, err := r.checkedConn(ctx, tenant, kind, ref.Address, mk)
 	if err != nil {
@@ -239,15 +255,7 @@ func (t *Tracker) GetTicket(ctx context.Context, tenant, ref string) (*pluginv1.
 // SetStatus moves a ticket to the named status; a no-op when the adapter lacks
 // supports_status_update (cached capabilities, no extra call).
 func (t *Tracker) SetStatus(ctx context.Context, tenant, ref, statusName string) error {
-	c, cred, id, err := t.r.trackerClient(ctx, tenant)
-	if err != nil {
-		return err
-	}
-	tn, err := t.r.tenant(tenant)
-	if err != nil {
-		return err
-	}
-	cn, err := t.r.checkedConn(ctx, tenant, "tracker", tn.Tracker.Address, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewTrackerAdapterClient(cc) })
+	cn, cred, id, err := t.r.trackerConn(ctx, tenant)
 	if err != nil {
 		return err
 	}
@@ -257,7 +265,7 @@ func (t *Tracker) SetStatus(ctx context.Context, tenant, ref, statusName string)
 	if !supported {
 		return nil
 	}
-	_, err = c.SetStatus(ctx, &pluginv1.SetStatusRequest{TicketRef: ref, Status: statusName, Credential: cred})
+	_, err = pluginv1.NewTrackerAdapterClient(cn.cc).SetStatus(ctx, &pluginv1.SetStatusRequest{TicketRef: ref, Status: statusName, Credential: cred})
 	return t.r.rejected(ctx, tenant, []uuid.UUID{id}, err)
 }
 
