@@ -147,9 +147,10 @@ In `dev/compose.yaml` heißen die Werte in der `.env` `GITLAB_CLIENT_ID`/`GITLAB
 **Wichtig:** Mit OAuth handelt Orchivio als der Mensch, der zugestimmt hat. Dessen eigene Kommentare und Änderungen ignoriert Orchivio (Schleifenschutz). Die Zustimmung also mit einem technischen Nutzer erteilen, nicht mit dem eigenen Konto.
 
 - GitLab: Die Verbindung heißt `user:<id>` und deckt alle Projekte ab, auf denen der Nutzer mindestens Maintainer ist. Eine Gruppen- oder Projektverbindung per Formular geht für ihre Repos vor.
-- Jira Cloud: Die Zustimmung darf genau eine Site freigeben; bei mehreren endet der Rücksprung mit „mehrere Jira-Sites; bitte per Formular verbinden“. Die Verbindung heißt nach der `cloudId`, eine Formular-Verbindung nach dem Site-Host; beide ersetzen sich daher nicht.
+- Jira Cloud: Die Zustimmung darf genau eine Site freigeben; bei mehreren endet der Rücksprung mit „mehrere Jira-Sites; bitte per Formular verbinden“. Die Verbindung heißt wie beim Formular nach dem Site-Host; erneutes Verbinden per OAuth ersetzt die Formular-Verbindung (die `cloudId` steht nur im Zugangs-Datensatz, für die API-Adresse).
 - Jira DC: Die Verbindung heißt wie beim Formular nach der `serverId`; erneutes Verbinden per OAuth ersetzt die Formular-Verbindung.
-- Ein endgültig abgelehnter Refresh (`invalid_grant`) setzt die Verbindung auf `needs_reauth`.
+- Ein endgültig abgelehnter Refresh (`invalid_grant`) setzt die Verbindung auf `needs_reauth`. Fehlt dem Adapter nach einem Neustart die OAuth-Konfiguration, antwortet er `UNAVAILABLE`; die Verbindungen bleiben aktiv.
+- Ändert sich die öffentliche URL des Orchestrators, ändert sich die Redirect-URI: beim Anbieter neu eintragen und erneut zustimmen (Jira DC schickt die gespeicherte `redirect_uri` bei jedem Refresh mit).
 
 `adapter-jira-dc` startet ohne `JIRA_URL` nicht und startet im Profil `jira-gitlab` dann in einer Schleife neu. Wer nur Jira Cloud nutzt, stoppt den Container (`podman compose -f dev/compose.yaml stop adapter-jira-dc`); der Rest des Stacks läuft unabhängig davon.
 
