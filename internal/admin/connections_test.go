@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/secretbox"
 )
 
@@ -496,5 +498,33 @@ func TestFormConnectRejectsUnknownFieldBeforeAdapter(t *testing.T) {
 	var ve *admin.ValidationError
 	if !errors.As(err, &ve) || ve.Fields[0].Field != "fields.extra" || e.conn.formCalls != 0 {
 		t.Fatal(err, e.conn.formCalls)
+	}
+}
+
+func TestFormConnectNamesFieldTheAdapterRefused(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Required: true}}
+	e.conn.formErr = &admin.RejectedError{Reason: "field token: api scope required"}
+	_, _, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	var ve *admin.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []config.FieldError{{Field: "fields.token", Message: "api scope required"}}; !reflect.DeepEqual(ve.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", ve.Fields, want)
+	}
+}
+
+func TestFormConnectKeepsRefusalOfUnknownFieldGeneric(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Required: true}}
+	e.conn.formErr = &admin.RejectedError{Reason: "field other: nope"}
+	_, _, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	var ve *admin.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []config.FieldError{{Field: "fields", Message: "field other: nope"}}; !reflect.DeepEqual(ve.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", ve.Fields, want)
 	}
 }

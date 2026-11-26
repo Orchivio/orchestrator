@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -38,8 +39,8 @@ func (e *NotConnectedError) Error() string        { return "not connected: " + e
 func (e *NotConnectedError) Is(target error) bool { return target == ErrNotConnected }
 
 // RejectedError is ErrCredentialRejected with the adapter's explanation of a
-// refused permission or invalid input (PermissionDenied, InvalidArgument), which may be shown to the user (e.g. only an
-// organization admin can connect).
+// refused permission or invalid input (PermissionDenied, InvalidArgument),
+// which may be shown to the user (e.g. only an organization admin can connect).
 type RejectedError struct{ Reason string }
 
 func (e *RejectedError) Error() string        { return "rejected: " + e.Reason }
@@ -218,13 +219,27 @@ func (s *Service) FormConnect(ctx context.Context, tenant, adapter string, field
 	var rejected *RejectedError
 	switch {
 	case errors.As(err, &rejected):
-		return Connection{}, false, invalid([]config.FieldError{{Field: "fields", Message: rejected.Reason}})
+		return Connection{}, false, invalid([]config.FieldError{refusedField(form, rejected.Reason)})
 	case errors.Is(err, ErrCredentialRejected): // Unauthenticated: the adapter's text is not shown
 		return Connection{}, false, invalid([]config.FieldError{{Field: "fields", Message: "the adapter rejected the credentials"}})
 	case err != nil:
 		return Connection{}, false, fmt.Errorf("complete form at %s for tenant %s: %w", adapter, tenant, err)
 	}
 	return s.storeCompleted(ctx, tenant, kind, adapter, done)
+}
+
+// refusedFieldPattern matches the adapters' "field <name>: <why>" and
+// "field <name> <why>" refusals.
+var refusedFieldPattern = regexp.MustCompile(`^field ([A-Za-z0-9_]+):? (.+)$`)
+
+// refusedField names the form field an adapter refusal is about, or the
+// generic "fields" when the refusal names none of the form's fields.
+func refusedField(form []FormField, reason string) config.FieldError {
+	if m := refusedFieldPattern.FindStringSubmatch(reason); m != nil &&
+		slices.ContainsFunc(form, func(f FormField) bool { return f.Name == m[1] }) {
+		return config.FieldError{Field: "fields." + m[1], Message: m[2]}
+	}
+	return config.FieldError{Field: "fields", Message: reason}
 }
 
 func checkFormValues(form []FormField, values map[string]string) []config.FieldError {
