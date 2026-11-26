@@ -65,6 +65,7 @@ func supervise(ctx context.Context, cfg *config.Sync, want func(*config.Config) 
 	stream streamFunc, kind string, log *slog.Logger, initial, limit time.Duration) {
 	var wg sync.WaitGroup
 	streams := map[string]tenantStream{}
+	updates := cfg.Subscribe()
 	apply := func() {
 		wanted := want(cfg.Current())
 		for tenant, s := range streams {
@@ -88,7 +89,7 @@ func supervise(ctx context.Context, cfg *config.Sync, want func(*config.Config) 
 		case <-ctx.Done():
 			wg.Wait() // streams derive from ctx and are already cancelled
 			return
-		case <-cfg.Updates():
+		case <-updates:
 			apply()
 		}
 	}
