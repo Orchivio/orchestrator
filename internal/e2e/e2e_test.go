@@ -188,8 +188,45 @@ func (f *fakeTracker) commentsFor(ref string) []string {
 type fakeCodeHost struct {
 	codeHostBase
 	connectFake
-	mu  sync.Mutex
-	prs []*pluginv1.OpenPullRequestRequest
+	mu      sync.Mutex
+	prs     []*pluginv1.OpenPullRequestRequest
+	streams map[chan *pluginv1.CodeHostEvent]bool // open review event streams
+}
+
+// emit delivers ev to every open review stream and reports whether one took it.
+func (f *fakeCodeHost) emit(ev *pluginv1.CodeHostEvent) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delivered := false
+	for ch := range f.streams {
+		select { // never block under the mutex, see fakeTracker.emit
+		case ch <- ev:
+			delivered = true
+		default:
+		}
+	}
+	return delivered
+}
+
+func (f *fakeCodeHost) StreamEvents(req *pluginv1.StreamCodeHostEventsRequest, s grpc.ServerStreamingServer[pluginv1.CodeHostEvent]) error {
+	if !hasCreds(req.GetCredentials(), codeHostCred) {
+		return errNoCredential
+	}
+	events := make(chan *pluginv1.CodeHostEvent, 8)
+	f.mu.Lock()
+	f.streams[events] = true
+	f.mu.Unlock()
+	defer func() { f.mu.Lock(); delete(f.streams, events); f.mu.Unlock() }()
+	for {
+		select {
+		case <-s.Context().Done():
+			return nil
+		case ev := <-events:
+			if err := s.Send(ev); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 func (f *fakeCodeHost) IssueRepoCredentials(_ context.Context, r *pluginv1.IssueRepoCredentialsRequest) (*pluginv1.RepoCredentials, error) {
@@ -200,7 +237,7 @@ func (f *fakeCodeHost) IssueRepoCredentials(_ context.Context, r *pluginv1.Issue
 }
 
 func (f *fakeCodeHost) GetCapabilities(context.Context, *pluginv1.GetCapabilitiesRequest) (*pluginv1.Capabilities, error) {
-	return &pluginv1.Capabilities{ContractVersion: "plugin.v1", AdapterName: "fake-codehost"}, nil
+	return &pluginv1.Capabilities{ContractVersion: "plugin.v1", AdapterName: "fake-codehost", SupportsReviewEvents: true}, nil
 }
 
 func (f *fakeCodeHost) OpenPullRequest(_ context.Context, r *pluginv1.OpenPullRequestRequest) (*pluginv1.PullRequest, error) {
@@ -296,7 +333,7 @@ func setup(t *testing.T) *env {
 	t.Cleanup(db.Close)
 	ft := &fakeTracker{streams: map[chan *pluginv1.TrackerEvent][]string{},
 		connectFake: connectFake{cred: trackerCred, externalID: "ws1", allowed: []string{"ORC", "RES"}}}
-	fc := &fakeCodeHost{connectFake: connectFake{cred: codeHostCred, externalID: "42", allowed: []string{repoSlug}}}
+	fc := &fakeCodeHost{streams: map[chan *pluginv1.CodeHostEvent]bool{}, connectFake: connectFake{cred: codeHostCred, externalID: "42", allowed: []string{repoSlug}}}
 	lisT := serve(t, func(s *grpc.Server) { pluginv1.RegisterTrackerAdapterServer(s, ft) })
 	lisC := serve(t, func(s *grpc.Server) { pluginv1.RegisterCodeHostAdapterServer(s, fc) })
 	dialer := func(addr string) (*grpc.ClientConn, error) {
@@ -338,9 +375,10 @@ func setup(t *testing.T) *env {
 	orch := orchestrator.New(cfg, db, reg.CodeHost(), reg.Tracker(), rep, rt.StartFollowUp, time.Now, time.Minute)
 	lisW := serve(t, func(s *grpc.Server) { workerv1.RegisterWorkerServiceServer(s, grpcapi.NewWorker(orch)) })
 
-	done := make(chan struct{})
+	done, codeHostDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(done); adapters.Run(ctx, cfg, reg, rt.Handle, log) }()
-	t.Cleanup(func() { cancel(); <-done })
+	go func() { defer close(codeHostDone); adapters.RunCodeHost(ctx, cfg, reg, rt.HandleReview, log) }()
+	t.Cleanup(func() { cancel(); <-done; <-codeHostDone })
 
 	return &env{tracker: ft, codeHost: fc, db: db, worker: workerv1.NewWorkerServiceClient(dial(t, lisW)), admin: api, token: token, t: t}
 }
@@ -631,6 +669,30 @@ func TestEndToEndWithFakes(t *testing.T) {
 		if len(prs) != 1 || prs[0].GetRepo() != repoSlug || prs[0].GetHead() != wantBranch || prs[0].GetBase() != "main" {
 			t.Fatalf("OpenPullRequest calls = %v", prs)
 		}
+	})
+
+	t.Run("review comment on the pull request starts a follow-up task", func(t *testing.T) {
+		e.send(pluginv1.TrackerEvent_ASSIGNED, "ORC-6", "", false)
+		first := e.lease(t)
+		e.reportAndComplete(t, first, &workerv1.CompleteRunRequest{
+			Outcome: workerv1.CompleteRunRequest_PUSHED, Text: "Erster Stand.",
+			PushedBranches: map[string]string{repoSlug: first.GetBranch()},
+		})
+		eventually(t, "first run succeeded", runState(e, first, router.StateSucceeded))
+
+		ev := &pluginv1.CodeHostEvent{
+			ExternalId: uuid.NewString(), Kind: pluginv1.CodeHostEvent_REVIEW_COMMENTED, Repo: repoSlug,
+			Branch: first.GetBranch(), PrUrl: "https://github.test/acme/playground/pull/7",
+			Actor: &pluginv1.Actor{Id: "u1", Email: userEmail}, Body: "@orchivio Bitte Tests ergänzen", MentionsBot: true,
+		}
+		eventually(t, "code host stream", func() bool { return e.codeHost.emit(ev) })
+		second := e.lease(t)
+		if second.GetRunId() == first.GetRunId() || second.GetKind() != "task" || second.GetBranch() != first.GetBranch() ||
+			!strings.Contains(second.GetSpec().GetPrompt(), "Bitte Tests ergänzen") {
+			t.Fatalf("review run %s kind=%q branch=%q (want task on %q), prompt:\n%s",
+				second.GetRunId(), second.GetKind(), second.GetBranch(), first.GetBranch(), second.GetSpec().GetPrompt())
+		}
+		e.reportAndComplete(t, second, &workerv1.CompleteRunRequest{Outcome: workerv1.CompleteRunRequest_FAILED, Text: "Abbruch."})
 	})
 
 	t.Run("comment during running run starts a follow-up run after completion", func(t *testing.T) {
