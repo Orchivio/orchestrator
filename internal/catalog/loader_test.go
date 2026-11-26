@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,5 +105,42 @@ func TestNewLoaderRejectsPlainHTTP(t *testing.T) {
 	}
 	if _, err := NewLoader("https://example.com/c.yaml", nil, 0, time.Now, slog.Default()); err == nil {
 		t.Fatal("expected error for refresh <= 0")
+	}
+}
+
+func TestLoaderRejectsRedirectToPlainHTTP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/c.yaml" {
+			http.Redirect(w, r, "http://example.com/c.yaml", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte(validYAML))
+	}))
+	defer srv.Close()
+	l := newTestLoader(t, srv.URL+"/c.yaml?token=secret")
+	err := l.Refresh(context.Background())
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Fatalf("query leaked: %v", err)
+	}
+	if l.Current().Source != SourceEmbedded {
+		t.Fatal("snapshot changed")
+	}
+}
+
+func TestLoaderFollowsLoopbackRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "/new", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte(validYAML))
+	}))
+	defer srv.Close()
+	l := newTestLoader(t, srv.URL+"/old")
+	if err := l.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

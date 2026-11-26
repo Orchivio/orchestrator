@@ -13,7 +13,10 @@ import (
 	"time"
 )
 
-const maxBodyBytes = 1 << 20 // 1 MiB
+const (
+	maxBodyBytes = 1 << 20 // 1 MiB
+	maxRedirects = 10
+)
 
 // Loader fetches the catalog from a URL periodically and keeps the last good
 // snapshot; it starts with the embedded catalog.
@@ -33,7 +36,7 @@ func NewLoader(rawURL string, client *http.Client, refresh time.Duration, now fu
 	if err != nil {
 		return nil, errors.New("catalog url: unparsable")
 	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname())) {
+	if !isAllowedURL(u) {
 		return nil, errors.New("catalog url must be https (http only for loopback)")
 	}
 	if refresh <= 0 {
@@ -42,6 +45,9 @@ func NewLoader(rawURL string, client *http.Client, refresh time.Duration, now fu
 	if client == nil {
 		client = http.DefaultClient
 	}
+	guarded := *client // copy: never mutate the injected client
+	guarded.CheckRedirect = checkRedirect(client.CheckRedirect)
+	client = &guarded
 	boot, err := Parse(embedded)
 	if err != nil {
 		return nil, fmt.Errorf("embedded catalog: %w", err)
@@ -49,6 +55,27 @@ func NewLoader(rawURL string, client *http.Client, refresh time.Duration, now fu
 	l := &Loader{url: rawURL, logURL: u.Scheme + "://" + u.Host + u.Path, client: client, refresh: refresh, now: now, log: log}
 	l.current.Store(&Snapshot{Catalog: boot, Source: SourceEmbedded})
 	return l, nil
+}
+
+func isAllowedURL(u *url.URL) bool {
+	return u.Scheme == "https" || (u.Scheme == "http" && isLoopback(u.Hostname()))
+}
+
+// checkRedirect applies the NewLoader scheme rule to every redirect target,
+// then defers to the injected client's own policy (default: max 10 hops).
+func checkRedirect(inner func(*http.Request, []*http.Request) error) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if !isAllowedURL(req.URL) {
+			return errors.New("redirect to disallowed scheme or host")
+		}
+		if inner != nil {
+			return inner(req, via)
+		}
+		if len(via) >= maxRedirects {
+			return errors.New("too many redirects")
+		}
+		return nil
+	}
 }
 
 func isLoopback(host string) bool {
@@ -68,7 +95,11 @@ func (l *Loader) Refresh(ctx context.Context) error {
 	}
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("catalog fetch %s: %w", l.logURL, errors.Unwrap(err))
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err // drop the request URL (may carry a query)
+		}
+		return fmt.Errorf("catalog fetch %s: %w", l.logURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
