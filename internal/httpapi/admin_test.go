@@ -348,13 +348,27 @@ func TestProjectResponseNeverContainsSecret(t *testing.T) {
 	}
 }
 
-func TestProjectRequestCannotInjectSealed(t *testing.T) {
+func TestProjectHasSecretOnInputDoesNotCountAsStoredSecret(t *testing.T) {
 	e := newEnv(t)
 	pid := e.seedTenantAndProfile()
 	body := strings.Replace(sandboxProjectBody(pid, "s3cret"), `"secret":"s3cret"`, `"hasSecret":true`, 1)
 	rec := e.do("POST", "/api/v1/tenants/acme/projects", body)
-	if rec.Code == 201 && strings.Contains(rec.Body.String(), `"hasSecret":true`) {
-		t.Fatalf("hasSecret on input must be ignored: %s", rec.Body.String())
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"routes[0].auth.secret"`) {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+}
+
+func TestProjectForgedSealedIsRejected(t *testing.T) {
+	e := newEnv(t)
+	pid := e.seedTenantAndProfile()
+	body := strings.Replace(sandboxProjectBody(pid, "s3cret"), `"secret":"s3cret"`,
+		`"hasSecret":true,"sealed":{"keyId":"forged","data":"AAAA"}`, 1)
+	rec := e.do("POST", "/api/v1/tenants/acme/projects", body)
+	if rec.Code != 400 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if list := e.do("GET", "/api/v1/tenants/acme/projects", ""); strings.TrimSpace(list.Body.String()) != "[]" {
+		t.Fatalf("project stored: %s", list.Body.String())
 	}
 }
 
