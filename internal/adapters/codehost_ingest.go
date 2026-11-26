@@ -8,8 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"google.golang.org/grpc"
-
 	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	"github.com/orchivio/orchestrator/internal/config"
 )
@@ -66,17 +64,7 @@ func codeHostKeys(c *config.Config) map[string]streamKey {
 // supports_review_events it idles until the stream's ctx ends.
 func codeHostStreamOnce(runCtx, ctx context.Context, reg *Registry, tenant string, repos []string,
 	handle func(ctx context.Context, tenant string, ev *pluginv1.CodeHostEvent) error, log *slog.Logger) (bool, error) {
-	h := reg.CodeHost()
-	c, creds, ids, err := h.client(ctx, tenant)
-	if err != nil {
-		return false, err
-	}
-	t, err := reg.tenant(tenant)
-	if err != nil {
-		return false, err
-	}
-	cn, err := reg.checkedConn(ctx, tenant, "codehost", t.CodeHost.Address,
-		func(cc *grpc.ClientConn) capsClient { return pluginv1.NewCodeHostAdapterClient(cc) })
+	cn, creds, ids, err := reg.codeHostConn(ctx, tenant)
 	if err != nil {
 		return false, err
 	}
@@ -88,7 +76,7 @@ func codeHostStreamOnce(runCtx, ctx context.Context, reg *Registry, tenant strin
 		<-ctx.Done()
 		return false, nil
 	}
-	stream, err := c.StreamEvents(ctx, &pluginv1.StreamCodeHostEventsRequest{Repos: repos, Credentials: creds})
+	stream, err := pluginv1.NewCodeHostAdapterClient(cn.cc).StreamEvents(ctx, &pluginv1.StreamCodeHostEventsRequest{Repos: repos, Credentials: creds})
 	if err != nil {
 		return false, reg.rejected(ctx, tenant, ids, err)
 	}

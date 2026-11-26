@@ -292,14 +292,24 @@ type CodeHost struct{ r *Registry }
 // credentials with their connection ids; the adapter picks the credential
 // whose installation holds the repo.
 func (h *CodeHost) client(ctx context.Context, tenant string) (pluginv1.CodeHostAdapterClient, []*pluginv1.Credential, []uuid.UUID, error) {
-	t, err := h.r.tenant(tenant)
+	c, creds, ids, err := h.r.codeHostConn(ctx, tenant)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return pluginv1.NewCodeHostAdapterClient(c.cc), creds, ids, nil
+}
+
+// codeHostConn is CodeHost.client returning the checked conn, whose cached
+// capabilities the caller may read.
+func (r *Registry) codeHostConn(ctx context.Context, tenant string) (*conn, []*pluginv1.Credential, []uuid.UUID, error) {
+	t, err := r.tenant(tenant)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	if len(t.CodeHostCredentials) == 0 {
 		return nil, nil, nil, fmt.Errorf("tenant %s has no active code host connection", tenant)
 	}
-	cc, err := h.r.connFor(ctx, tenant, "codehost", t.CodeHost.Address, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewCodeHostAdapterClient(cc) })
+	c, err := r.checkedConn(ctx, tenant, "codehost", t.CodeHost.Address, func(cc *grpc.ClientConn) capsClient { return pluginv1.NewCodeHostAdapterClient(cc) })
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -307,7 +317,7 @@ func (h *CodeHost) client(ctx context.Context, tenant string) (pluginv1.CodeHost
 	for i, d := range t.CodeHostCredentials {
 		creds[i] = &pluginv1.Credential{Data: d}
 	}
-	return pluginv1.NewCodeHostAdapterClient(cc), creds, t.CodeHostConnectionIDs, nil
+	return c, creds, t.CodeHostConnectionIDs, nil
 }
 
 // IssueRepoCredentials asks the code host for short-lived repo credentials.
