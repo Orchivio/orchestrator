@@ -236,7 +236,7 @@ WHERE id IN (
     SELECT c.id FROM connections c
     WHERE c.deleted_at IS NULL AND c.status = 'active' AND c.refresh_after <= $2::timestamptz
     ORDER BY c.refresh_after FOR UPDATE SKIP LOCKED)
-RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at
+RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at
 `
 
 type ClaimDueConnectionsParams struct {
@@ -267,6 +267,9 @@ func (q *Queries) ClaimDueConnections(ctx context.Context, arg ClaimDueConnectio
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.WebhookSecret,
+			&i.WebhookKeyID,
+			&i.WebhookLastReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -819,7 +822,7 @@ func (q *Queries) FindTaskRunByBranch(ctx context.Context, arg FindTaskRunByBran
 }
 
 const getConnection = `-- name: GetConnection :one
-SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at FROM connections WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL
 `
 
 type GetConnectionParams struct {
@@ -844,6 +847,70 @@ func (q *Queries) GetConnection(ctx context.Context, arg GetConnectionParams) (C
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
+	)
+	return i, err
+}
+
+const getConnectionByExternalID = `-- name: GetConnectionByExternalID :one
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE adapter = $1 AND external_id = $2 AND deleted_at IS NULL
+`
+
+type GetConnectionByExternalIDParams struct {
+	Adapter    string
+	ExternalID string
+}
+
+func (q *Queries) GetConnectionByExternalID(ctx context.Context, arg GetConnectionByExternalIDParams) (Connection, error) {
+	row := q.db.QueryRow(ctx, getConnectionByExternalID, arg.Adapter, arg.ExternalID)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.TenantSlug,
+		&i.Kind,
+		&i.Adapter,
+		&i.ExternalID,
+		&i.Label,
+		&i.Status,
+		&i.KeyID,
+		&i.Credential,
+		&i.RefreshAfter,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
+	)
+	return i, err
+}
+
+const getConnectionByID = `-- name: GetConnectionByID :one
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetConnectionByID(ctx context.Context, id uuid.UUID) (Connection, error) {
+	row := q.db.QueryRow(ctx, getConnectionByID, id)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.TenantSlug,
+		&i.Kind,
+		&i.Adapter,
+		&i.ExternalID,
+		&i.Label,
+		&i.Status,
+		&i.KeyID,
+		&i.Credential,
+		&i.RefreshAfter,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
 	)
 	return i, err
 }
@@ -861,6 +928,23 @@ func (q *Queries) GetConnectionCredential(ctx context.Context, id uuid.UUID) (Ge
 	row := q.db.QueryRow(ctx, getConnectionCredential, id)
 	var i GetConnectionCredentialRow
 	err := row.Scan(&i.KeyID, &i.Credential)
+	return i, err
+}
+
+const getConnectionWebhookSecret = `-- name: GetConnectionWebhookSecret :one
+SELECT webhook_key_id AS key_id, webhook_secret::bytea AS secret FROM connections
+WHERE id = $1 AND deleted_at IS NULL AND webhook_secret IS NOT NULL
+`
+
+type GetConnectionWebhookSecretRow struct {
+	KeyID  string
+	Secret []byte
+}
+
+func (q *Queries) GetConnectionWebhookSecret(ctx context.Context, id uuid.UUID) (GetConnectionWebhookSecretRow, error) {
+	row := q.db.QueryRow(ctx, getConnectionWebhookSecret, id)
+	var i GetConnectionWebhookSecretRow
+	err := row.Scan(&i.KeyID, &i.Secret)
 	return i, err
 }
 
@@ -1100,7 +1184,7 @@ func (q *Queries) LeaseNext(ctx context.Context, arg LeaseNextParams) (Run, erro
 }
 
 const listAllActiveConnections = `-- name: ListAllActiveConnections :many
-SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at FROM connections WHERE deleted_at IS NULL AND status = 'active' ORDER BY created_at, id
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE deleted_at IS NULL AND status = 'active' ORDER BY created_at, id
 `
 
 func (q *Queries) ListAllActiveConnections(ctx context.Context) ([]Connection, error) {
@@ -1126,6 +1210,9 @@ func (q *Queries) ListAllActiveConnections(ctx context.Context) ([]Connection, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.WebhookSecret,
+			&i.WebhookKeyID,
+			&i.WebhookLastReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1138,7 +1225,7 @@ func (q *Queries) ListAllActiveConnections(ctx context.Context) ([]Connection, e
 }
 
 const listConnections = `-- name: ListConnections :many
-SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at FROM connections WHERE tenant_slug = $1 AND deleted_at IS NULL ORDER BY created_at, id
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE tenant_slug = $1 AND deleted_at IS NULL ORDER BY created_at, id
 `
 
 func (q *Queries) ListConnections(ctx context.Context, tenantSlug string) ([]Connection, error) {
@@ -1164,6 +1251,9 @@ func (q *Queries) ListConnections(ctx context.Context, tenantSlug string) ([]Con
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.WebhookSecret,
+			&i.WebhookKeyID,
+			&i.WebhookLastReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1596,7 +1686,7 @@ ON CONFLICT (adapter, external_id) WHERE deleted_at IS NULL DO UPDATE
 SET label = EXCLUDED.label, status = EXCLUDED.status, key_id = EXCLUDED.key_id, credential = EXCLUDED.credential,
     refresh_after = EXCLUDED.refresh_after, updated_at = EXCLUDED.updated_at
 WHERE connections.tenant_slug = EXCLUDED.tenant_slug
-RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at
+RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at
 `
 
 type SaveConnectionParams struct {
@@ -1643,8 +1733,37 @@ func (q *Queries) SaveConnection(ctx context.Context, arg SaveConnectionParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
 	)
 	return i, err
+}
+
+const setConnectionWebhook = `-- name: SetConnectionWebhook :execrows
+UPDATE connections SET webhook_key_id = $3, webhook_secret = $4, webhook_last_received_at = NULL
+WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL
+`
+
+type SetConnectionWebhookParams struct {
+	TenantSlug    string
+	ID            uuid.UUID
+	WebhookKeyID  string
+	WebhookSecret []byte
+}
+
+// A NULL secret (key id empty) disables the webhook; any change forgets the last receipt.
+func (q *Queries) SetConnectionWebhook(ctx context.Context, arg SetConnectionWebhookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setConnectionWebhook,
+		arg.TenantSlug,
+		arg.ID,
+		arg.WebhookKeyID,
+		arg.WebhookSecret,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const tokenByHash = `-- name: TokenByHash :one
@@ -1667,6 +1786,20 @@ func (q *Queries) TokenByHash(ctx context.Context, hash []byte) (Token, error) {
 		&i.RevokedAt,
 	)
 	return i, err
+}
+
+const touchConnectionWebhook = `-- name: TouchConnectionWebhook :exec
+UPDATE connections SET webhook_last_received_at = $2 WHERE id = $1 AND deleted_at IS NULL
+`
+
+type TouchConnectionWebhookParams struct {
+	ID                    uuid.UUID
+	WebhookLastReceivedAt *time.Time
+}
+
+func (q *Queries) TouchConnectionWebhook(ctx context.Context, arg TouchConnectionWebhookParams) error {
+	_, err := q.db.Exec(ctx, touchConnectionWebhook, arg.ID, arg.WebhookLastReceivedAt)
+	return err
 }
 
 const updateConnectionCredentialIf = `-- name: UpdateConnectionCredentialIf :execrows

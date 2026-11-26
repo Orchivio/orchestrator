@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	"github.com/orchivio/orchestrator/internal/admin"
 	"github.com/orchivio/orchestrator/internal/httpapi"
 	"github.com/orchivio/orchestrator/internal/secretbox"
@@ -34,6 +37,33 @@ type fakeConnector struct {
 	forms       map[string][]admin.FormField // by adapter
 	formErr     error
 	formCalls   int
+	// webhooks: a delivery is accepted when header x-signature equals the secret (or the secret is empty)
+	hookCalls      []webhookCall
+	hookTracker    []*pluginv1.TrackerEvent
+	hookCodeHost   []*pluginv1.CodeHostEvent
+	hookExternalID string
+}
+
+type webhookCall struct {
+	adapter, kind, cred, secret, token, body string
+	headers                                  map[string]string
+}
+
+func (f *fakeConnector) HandleWebhook(_ context.Context, adapter, kind string, cred []byte, secret string, headers map[string]string,
+	body []byte, token string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hookCalls = append(f.hookCalls, webhookCall{adapter, kind, string(cred), secret, token, string(body), headers})
+	if secret != "" && headers["x-signature"] != secret {
+		return nil, nil, "", fmt.Errorf("handle webhook at %s: %w", adapter, admin.ErrCredentialRejected)
+	}
+	return f.hookTracker, f.hookCodeHost, f.hookExternalID, nil
+}
+
+func (f *fakeConnector) webhookCalls() []webhookCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.hookCalls)
 }
 
 func (f *fakeConnector) BeginConnect(_ context.Context, _, _, _, _, state string) (string, error) {
@@ -70,9 +100,26 @@ func (f *fakeConnector) CheckAccess(context.Context, string, string, [][]byte, [
 
 type connEnv struct {
 	*env
-	store *memStore
-	conn  *fakeConnector
-	logs  *bytes.Buffer
+	store  *memStore
+	conn   *fakeConnector
+	logs   *bytes.Buffer
+	mu     sync.Mutex
+	routed []string // "tracker:tenant/external_id" or "codehost:..."
+}
+
+func (e *connEnv) route(kind string) func(context.Context, string, interface{ GetExternalId() string }) error {
+	return func(_ context.Context, tenant string, ev interface{ GetExternalId() string }) error {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.routed = append(e.routed, kind+":"+tenant+"/"+ev.GetExternalId())
+		return nil
+	}
+}
+
+func (e *connEnv) routedEvents() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.routed)
 }
 
 // newConnEnv serves the admin API and the callback page like main.go, with tenants acme and beta.
@@ -93,6 +140,14 @@ func newConnEnv(t *testing.T) *connEnv {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, log))
 	mux.Handle("GET /oauth/callback/{adapter}", httpapi.NewCallback(svc, log))
+	tracker, codeHost := e.route("tracker"), e.route("codehost")
+	mux.Handle("/hooks/", httpapi.NewHooks(svc,
+		func(ctx context.Context, tenant string, ev *pluginv1.TrackerEvent) error {
+			return tracker(ctx, tenant, ev)
+		},
+		func(ctx context.Context, tenant string, ev *pluginv1.CodeHostEvent) error {
+			return codeHost(ctx, tenant, ev)
+		}, log))
 	e.env = &env{t: t, h: mux, token: plain}
 	for _, slug := range []string{"acme", "beta"} {
 		body := strings.Replace(tenantBody, "acme", slug, 1)

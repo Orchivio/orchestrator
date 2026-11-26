@@ -241,7 +241,7 @@ func TestUnauthenticatedStreamMarksNeedsReauth(t *testing.T) {
 	want := reg.cfg.Current().Tenants["acme"].TrackerConnectionID
 	handle := func(context.Context, string, *pluginv1.TrackerEvent) error { return nil }
 
-	_, err := streamOnce(context.Background(), context.Background(), reg, "acme", []string{"ORC"}, handle, reg.log)
+	_, err := streamOnce(context.Background(), context.Background(), reg, "acme", streamKey{keys: []string{"ORC"}}, handle, reg.log)
 
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("err = %v", err)

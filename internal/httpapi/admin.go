@@ -37,6 +37,7 @@ var AdminRoutes = []Route{
 	{"GET", "/tenants/{slug}/connections"}, {"POST", "/tenants/{slug}/connections/{adapter}/authorize"},
 	{"GET", "/tenants/{slug}/connections/{adapter}/form"}, {"POST", "/tenants/{slug}/connections/{adapter}/form"},
 	{"GET", "/tenants/{slug}/connections/{id}"}, {"DELETE", "/tenants/{slug}/connections/{id}"},
+	{"POST", "/tenants/{slug}/connections/{id}/webhook"}, {"DELETE", "/tenants/{slug}/connections/{id}/webhook"},
 	{"GET", "/tokens"}, {"POST", "/tokens"}, {"DELETE", "/tokens/{id}"},
 }
 
@@ -67,6 +68,8 @@ func NewAdmin(svc *admin.Service, log *slog.Logger) http.Handler {
 		"POST /tenants/{slug}/connections/{adapter}/form":        a.formConnect,
 		"GET /tenants/{slug}/connections/{id}":                   a.getConnection,
 		"DELETE /tenants/{slug}/connections/{id}":                a.deleteConnection,
+		"POST /tenants/{slug}/connections/{id}/webhook":          a.enableWebhook,
+		"DELETE /tenants/{slug}/connections/{id}/webhook":        a.disableWebhook,
 		"GET /tokens": a.listTokens, "POST /tokens": a.createToken, "DELETE /tokens/{id}": a.revokeToken,
 	}
 	mux := http.NewServeMux()

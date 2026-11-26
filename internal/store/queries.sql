@@ -239,6 +239,24 @@ WHERE id IN (
     ORDER BY c.refresh_after FOR UPDATE SKIP LOCKED)
 RETURNING *;
 
+-- name: GetConnectionByID :one
+SELECT * FROM connections WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetConnectionByExternalID :one
+SELECT * FROM connections WHERE adapter = $1 AND external_id = $2 AND deleted_at IS NULL;
+
+-- A NULL secret (key id empty) disables the webhook; any change forgets the last receipt.
+-- name: SetConnectionWebhook :execrows
+UPDATE connections SET webhook_key_id = $3, webhook_secret = $4, webhook_last_received_at = NULL
+WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- name: GetConnectionWebhookSecret :one
+SELECT webhook_key_id AS key_id, webhook_secret::bytea AS secret FROM connections
+WHERE id = $1 AND deleted_at IS NULL AND webhook_secret IS NOT NULL;
+
+-- name: TouchConnectionWebhook :exec
+UPDATE connections SET webhook_last_received_at = $2 WHERE id = $1 AND deleted_at IS NULL;
+
 -- name: CreateOAuthState :exec
 INSERT INTO oauth_states (hash, tenant_slug, adapter, kind, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6);
 

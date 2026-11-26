@@ -12,19 +12,22 @@ import (
 )
 
 type Connection struct {
-	ID           uuid.UUID
-	TenantSlug   string
-	Kind         string
-	Adapter      string
-	ExternalID   string
-	Label        string
-	Status       string
-	KeyID        string
-	Credential   []byte
-	RefreshAfter *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	DeletedAt    *time.Time
+	ID                    uuid.UUID
+	TenantSlug            string
+	Kind                  string
+	Adapter               string
+	ExternalID            string
+	Label                 string
+	Status                string
+	KeyID                 string
+	Credential            []byte
+	RefreshAfter          *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	DeletedAt             *time.Time
+	WebhookSecret         []byte
+	WebhookKeyID          string
+	WebhookLastReceivedAt *time.Time
 }
 
 type Conversation struct {

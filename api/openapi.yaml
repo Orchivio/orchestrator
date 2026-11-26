@@ -319,6 +319,37 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/Unavailable"}
+  /tenants/{slug}/connections/{id}/webhook:
+    parameters: [{$ref: "#/components/parameters/Slug"}, {$ref: "#/components/parameters/Id"}]
+    post:
+      summary: Create or renew the connection's webhook secret; the secret is shown only in this response
+      description: >
+        The provider posts to the returned URL (POST {ORCHIVIO_PUBLIC_URL}/hooks/{adapter}/{connectionId}, no API token,
+        body at most 1 MiB; answers 204 handled or ignored, 401 bad signature, 404 unknown or inactive connection).
+        Renewing invalidates the previous secret.
+      operationId: enableWebhook
+      responses:
+        "200":
+          description: Webhook URL and secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, secret]
+                properties:
+                  url: {type: string, format: uri}
+                  secret: {type: string, description: 32 random bytes, base64url; never shown again}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      summary: Turn off webhooks for the connection; deliveries are refused and polling returns to its normal pace
+      operationId: disableWebhook
+      responses:
+        "204": {description: Webhook removed}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/Unavailable"}
   /tokens:
     get:
       summary: List API tokens (never includes plaintext); a tenant admin sees only its tenant's tokens
@@ -512,6 +543,12 @@ components:
         label: {type: string, description: Set by the adapter, e.g. workspace name or GitHub login}
         status: {type: string, enum: [active, needs_reauth]}
         createdAt: {type: string, format: date-time}
+        webhook:
+          type: object
+          description: Never contains the secret
+          properties:
+            configured: {type: boolean}
+            lastReceivedAt: {type: [string, "null"], format: date-time}
     Token:
       type: object
       properties:

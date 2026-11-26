@@ -115,7 +115,7 @@ func run(parent context.Context, log *slog.Logger) error {
 	}
 	gs := grpc.NewServer()
 	workerv1.RegisterWorkerServiceServer(gs, grpcapi.NewWorker(orch))
-	hs := &http.Server{Addr: httpAddr, Handler: newMux(svc, log), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Addr: httpAddr, Handler: newMux(svc, rt, log), ReadHeaderTimeout: 10 * time.Second}
 
 	errc := make(chan error, 2)
 	background.Add(4)
@@ -252,10 +252,12 @@ func runCommand(ctx context.Context, args []string, out io.Writer, log *slog.Log
 	return err
 }
 
-// newMux serves the admin API and the OAuth callback; everything else is 404.
-func newMux(svc *admin.Service, log *slog.Logger) *http.ServeMux {
+// newMux serves the admin API, the OAuth callback and the webhooks, whose
+// events go to rt like stream events; everything else is 404.
+func newMux(svc *admin.Service, rt *router.Router, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, log))
 	mux.Handle("GET /oauth/callback/{adapter}", httpapi.NewCallback(svc, log))
+	mux.Handle("/hooks/", httpapi.NewHooks(svc, rt.Handle, rt.HandleReview, log))
 	return mux
 }

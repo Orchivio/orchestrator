@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	"github.com/orchivio/orchestrator/internal/config"
 )
 
@@ -71,6 +72,10 @@ type Connector interface {
 	Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time) (Completed, error)
 	Disconnect(ctx context.Context, adapter, kind string, data []byte) error
 	CheckAccess(ctx context.Context, adapter, kind string, creds [][]byte, items []string) ([]string, error)
+	// HandleWebhook lets the adapter verify and translate a webhook delivery; cred
+	// and secret are empty for app-wide webhooks. A bad signature is ErrCredentialRejected.
+	HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, secret string, headers map[string]string, body []byte,
+		queryToken string) (tracker []*pluginv1.TrackerEvent, codehost []*pluginv1.CodeHostEvent, externalID string, err error)
 }
 
 func (s *Service) connectionsReady() error {

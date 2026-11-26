@@ -203,6 +203,7 @@ func (s *mutableSource) set(c *config.Config) {
 type streamCall struct {
 	keys      []string
 	cred      string
+	poll      uint32
 	cancelled chan struct{}
 }
 
@@ -220,7 +221,8 @@ func (f *recordingTracker) GetCapabilities(context.Context, *pluginv1.GetCapabil
 }
 
 func (f *recordingTracker) StreamEvents(req *pluginv1.StreamEventsRequest, s pluginv1.TrackerAdapter_StreamEventsServer) error {
-	c := &streamCall{keys: req.GetProjectKeys(), cred: string(req.GetCredential().GetData()), cancelled: make(chan struct{})}
+	c := &streamCall{keys: req.GetProjectKeys(), cred: string(req.GetCredential().GetData()), poll: req.GetPollIntervalSeconds(),
+		cancelled: make(chan struct{})}
 	f.mu.Lock()
 	f.calls = append(f.calls, c)
 	f.mu.Unlock()
@@ -277,11 +279,11 @@ func tenantWith(keys ...string) *config.Config {
 func startIngest(t *testing.T, initial *config.Config) (*mutableSource, *config.Sync, *recordingTracker) {
 	t.Helper()
 	return startIngestWith(t, initial, &recordingTracker{},
-		func(context.Context, string, *pluginv1.TrackerEvent) error { return nil })
+		func(context.Context, string, *pluginv1.TrackerEvent) error { return nil }, time.Now)
 }
 
 func startIngestWith(t *testing.T, initial *config.Config, tr *recordingTracker,
-	handle func(context.Context, string, *pluginv1.TrackerEvent) error) (*mutableSource, *config.Sync, *recordingTracker) {
+	handle func(context.Context, string, *pluginv1.TrackerEvent) error, now func() time.Time) (*mutableSource, *config.Sync, *recordingTracker) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	src := &mutableSource{cfg: initial}
@@ -294,6 +296,7 @@ func startIngestWith(t *testing.T, initial *config.Config, tr *recordingTracker,
 	pluginv1.RegisterTrackerAdapterServer(srv, tr)
 	go func() { _ = srv.Serve(lis) }()
 	reg := NewRegistry(cfg, log)
+	reg.now = now
 	reg.dialer = func(string) (*grpc.ClientConn, error) {
 		return grpc.NewClient("passthrough:///bufnet",
 			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
@@ -394,7 +397,7 @@ func TestIngestHandlerKeepsLiveContextWhenKeysChange(t *testing.T) {
 			<-release
 			handlerCtxErr <- ctx.Err()
 			return nil
-		})
+		}, time.Now)
 	<-started
 
 	reload(t, src, cfg, tenantWith("RES", "ORC")) // cancels the tenant's stream
@@ -513,4 +516,30 @@ func TestRegistryAdapterNameIsCachedWithConnection(t *testing.T) {
 	if _, err := reg.AdapterName(context.Background(), "nope", "tracker"); err == nil {
 		t.Fatal("unknown tenant must fail")
 	}
+}
+
+func TestRecentWebhookSlowsPolling(t *testing.T) {
+	received := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	var now atomic.Int64
+	now.Store(received.Add(time.Minute).UnixNano())
+	c := tenantWith("RES")
+	tn := c.Tenants["acme"]
+	tn.TrackerWebhookAt = received
+	c.Tenants["acme"] = tn
+	src, cfg, tr := startIngestWith(t, c, &recordingTracker{},
+		func(context.Context, string, *pluginv1.TrackerEvent) error { return nil },
+		func() time.Time { return time.Unix(0, now.Load()).UTC() })
+	eventually(t, "slow stream", func() bool { calls := tr.snapshot(); return len(calls) == 1 && calls[0].poll == 300 })
+
+	reload(t, src, cfg, c) // still fresh: no restart
+	now.Store(received.Add(15 * time.Minute).UnixNano())
+	reload(t, src, cfg, c)
+
+	eventually(t, "stream back to adapter default", func() bool { calls := tr.snapshot(); return len(calls) == 2 && calls[1].poll == 0 })
+	eventually(t, "slow stream cancelled", func() bool { return isClosed(tr.snapshot()[0].cancelled) })
+}
+
+func TestStreamWithoutWebhookUsesAdapterDefault(t *testing.T) {
+	_, _, tr := startIngest(t, tenantWith("RES"))
+	eventually(t, "stream", func() bool { calls := tr.snapshot(); return len(calls) == 1 && calls[0].poll == 0 })
 }

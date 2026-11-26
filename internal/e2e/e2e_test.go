@@ -112,6 +112,17 @@ type fakeTracker struct {
 	mu       sync.Mutex
 	streams  map[chan *pluginv1.TrackerEvent][]string // open streams -> watched project keys
 	comments []string
+	webhook  []*pluginv1.TrackerEvent // answer to every accepted webhook delivery
+}
+
+// HandleWebhook accepts a delivery whose x-signature header equals the connection's secret.
+func (f *fakeTracker) HandleWebhook(_ context.Context, r *pluginv1.HandleWebhookRequest) (*pluginv1.TrackerWebhookResponse, error) {
+	if !hasCred(r.GetCredential(), trackerCred) || r.GetSecret() == "" || r.GetHeaders()["x-signature"] != r.GetSecret() {
+		return nil, status.Error(codes.Unauthenticated, "bad signature")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &pluginv1.TrackerWebhookResponse{Events: f.webhook}, nil
 }
 
 // emit delivers ev to every open stream watching its project key and reports whether one did.
@@ -372,6 +383,7 @@ func setup(t *testing.T) *env {
 	reg.SetDialer(dialer)
 	rep := reporter.New(func(tn string) reporter.TrackerClient { return reg.TrackerFor(tn) }, cfg)
 	rt := router.New(cfg, db, reg.Tracker(), reg.CodeHost(), rep, time.Now, uuid.New)
+	mux.Handle("/hooks/", httpapi.NewHooks(svc, rt.Handle, rt.HandleReview, log))
 	orch := orchestrator.New(cfg, db, reg.CodeHost(), reg.Tracker(), rep, rt.StartFollowUp, time.Now, time.Minute)
 	lisW := serve(t, func(s *grpc.Server) { workerv1.RegisterWorkerServiceServer(s, grpcapi.NewWorker(orch)) })
 
@@ -773,5 +785,62 @@ func runState(e *env, a *workerv1.RunAssignment, want string) func() bool {
 	return func() bool {
 		r, err := e.db.GetRun(context.Background(), uuid.MustParse(a.GetRunId()))
 		return err == nil && r != nil && r.State == want
+	}
+}
+
+func TestWebhookAndStreamEventDedup(t *testing.T) {
+	e := setup(t)
+	e.provision("RES")
+	var conns []struct{ ID, Kind string }
+	e.get(t, "/api/v1/tenants/acme/connections", &conns)
+	i := slices.IndexFunc(conns, func(c struct{ ID, Kind string }) bool { return c.Kind == "tracker" })
+	var hook struct{ URL, Secret string }
+	if code := e.post("/api/v1/tenants/acme/connections/"+conns[i].ID+"/webhook", nil, &hook); code != http.StatusOK {
+		t.Fatalf("enable webhook = %d", code)
+	}
+	// an actor without role gets one notice comment per handled event, so a duplicate is visible
+	stranger := &pluginv1.Actor{Id: "u2", Email: "stranger@example.com"}
+	ev := &pluginv1.TrackerEvent{ExternalId: uuid.NewString(), Kind: pluginv1.TrackerEvent_ASSIGNED, TicketRef: "RES-1",
+		ProjectKey: "RES", Actor: stranger}
+	e.tracker.mu.Lock()
+	e.tracker.webhook = []*pluginv1.TrackerEvent{ev}
+	e.tracker.mu.Unlock()
+
+	path, ok := strings.CutPrefix(hook.URL, "http://orchivio.test")
+	if !ok {
+		t.Fatalf("webhook url = %q", hook.URL)
+	}
+	req, err := http.NewRequest(http.MethodPost, e.admin.URL+path, strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Signature", hook.Secret)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || len(e.tracker.commentsFor("RES-1")) != 1 {
+		t.Fatalf("webhook = %d, comments %v", resp.StatusCode, e.tracker.commentsFor("RES-1"))
+	}
+
+	eventually(t, "stream takes the duplicate", func() bool { return e.tracker.emit(ev) })
+	marker := &pluginv1.TrackerEvent{ExternalId: uuid.NewString(), Kind: pluginv1.TrackerEvent_ASSIGNED, TicketRef: "RES-2",
+		ProjectKey: "RES", Actor: stranger}
+	eventually(t, "stream takes the marker", func() bool { return e.tracker.emit(marker) })
+	eventually(t, "marker handled after the duplicate", hasComment(e, "RES-2", ""))
+
+	if got := e.tracker.commentsFor("RES-1"); len(got) != 1 {
+		t.Fatalf("RES-1 comments = %v, want the webhook's only", got)
+	}
+	var conn struct {
+		Webhook struct {
+			Configured     bool
+			LastReceivedAt *time.Time
+		}
+	}
+	e.get(t, "/api/v1/tenants/acme/connections/"+conns[i].ID, &conn)
+	if !conn.Webhook.Configured || conn.Webhook.LastReceivedAt == nil {
+		t.Fatalf("webhook = %+v", conn.Webhook)
 	}
 }

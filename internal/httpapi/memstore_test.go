@@ -257,9 +257,10 @@ func (m *memStore) CountTokens(context.Context) (int, error) {
 
 // Connections: live rows only; (adapter, external id) exclusive, one live tracker per tenant.
 type memConn struct {
-	c    admin.Connection
-	cred admin.SealedCredential
-	dead bool
+	c       admin.Connection
+	cred    admin.SealedCredential
+	dead    bool
+	webhook *admin.SealedCredential
 }
 
 func (m *memStore) live() []*memConn {
@@ -418,6 +419,65 @@ type memState struct {
 	tenant, adapter, kind string
 	expires               time.Time
 	used                  bool
+}
+
+func (m *memStore) find(match func(admin.Connection) bool) (*memConn, error) {
+	for _, mc := range m.live() {
+		if match(mc.c) {
+			return mc, nil
+		}
+	}
+	return nil, admin.ErrNotFound
+}
+
+func (m *memStore) ConnectionByID(_ context.Context, id uuid.UUID) (admin.Connection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mc, err := m.find(func(c admin.Connection) bool { return c.ID == id })
+	if err != nil {
+		return admin.Connection{}, err
+	}
+	return mc.c, nil
+}
+
+func (m *memStore) ConnectionByExternalID(_ context.Context, adapter, externalID string) (admin.Connection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mc, err := m.find(func(c admin.Connection) bool { return c.Adapter == adapter && c.ExternalID == externalID })
+	if err != nil {
+		return admin.Connection{}, err
+	}
+	return mc.c, nil
+}
+
+func (m *memStore) SetConnectionWebhook(_ context.Context, tenant string, id uuid.UUID, secret *admin.SealedCredential) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mc, err := m.find(func(c admin.Connection) bool { return c.ID == id && c.TenantSlug == tenant })
+	if err != nil {
+		return err
+	}
+	mc.webhook, mc.c.WebhookConfigured, mc.c.WebhookLastReceivedAt = secret, secret != nil, nil
+	return nil
+}
+
+func (m *memStore) ConnectionWebhookSecret(_ context.Context, id uuid.UUID) (admin.SealedCredential, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mc, err := m.find(func(c admin.Connection) bool { return c.ID == id })
+	if err != nil || mc.webhook == nil {
+		return admin.SealedCredential{}, admin.ErrNotFound
+	}
+	return *mc.webhook, nil
+}
+
+func (m *memStore) TouchConnectionWebhook(_ context.Context, id uuid.UUID, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if mc, err := m.find(func(c admin.Connection) bool { return c.ID == id }); err == nil {
+		mc.c.WebhookLastReceivedAt = &at
+	}
+	return nil
 }
 
 func (m *memStore) CreateOAuthState(_ context.Context, hash []byte, tenant, adapter, kind string, expiresAt time.Time) error {

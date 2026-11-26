@@ -7,18 +7,46 @@ import (
 	"github.com/orchivio/orchestrator/internal/admin"
 )
 
-// connectionDTO never carries the credential.
+// connectionDTO never carries the credential or the webhook secret.
 type connectionDTO struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Adapter   string    `json:"adapter"`
-	Label     string    `json:"label"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+	Adapter   string     `json:"adapter"`
+	Label     string     `json:"label"`
+	Status    string     `json:"status"`
+	CreatedAt time.Time  `json:"createdAt"`
+	Webhook   webhookDTO `json:"webhook"`
+}
+
+type webhookDTO struct {
+	Configured     bool       `json:"configured"`
+	LastReceivedAt *time.Time `json:"lastReceivedAt"`
 }
 
 func connectionOut(c admin.Connection) connectionDTO {
-	return connectionDTO{c.ID.String(), c.Kind, c.Adapter, c.Label, c.Status, c.CreatedAt}
+	return connectionDTO{c.ID.String(), c.Kind, c.Adapter, c.Label, c.Status, c.CreatedAt,
+		webhookDTO{c.WebhookConfigured, c.WebhookLastReceivedAt}}
+}
+
+// enableWebhook answers the only response that ever carries the secret.
+func (a *adminAPI) enableWebhook(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	u, secret, err := a.svc.EnableWebhook(r.Context(), r.PathValue("slug"), id)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	a.send(w, http.StatusOK, 0, map[string]string{"url": u, "secret": secret})
+}
+
+func (a *adminAPI) disableWebhook(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		a.noContent(w, a.svc.DisableWebhook(r.Context(), r.PathValue("slug"), id))
+	}
 }
 
 func (a *adminAPI) authorize(w http.ResponseWriter, r *http.Request) {

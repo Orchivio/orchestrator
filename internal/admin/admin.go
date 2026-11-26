@@ -97,6 +97,9 @@ type Connection struct {
 	TenantSlug, Kind, Adapter, ExternalID, Label, Status string
 	RefreshAfter                                         *time.Time
 	CreatedAt, UpdatedAt                                 time.Time
+	// WebhookConfigured tells whether a webhook secret exists; the secret itself never leaves the store here.
+	WebhookConfigured     bool
+	WebhookLastReceivedAt *time.Time
 }
 
 // SealedCredential is an encrypted credential and the id of the key that sealed it.
@@ -200,6 +203,15 @@ type Store interface {
 	// ClaimDueConnections returns live, active rows with refresh_after <= now and
 	// moves their refresh_after to leaseUntil so a second claim skips them.
 	ClaimDueConnections(ctx context.Context, now, leaseUntil time.Time) ([]Connection, []SealedCredential, error)
+	// ConnectionByID and ConnectionByExternalID find a live connection of any tenant; ErrNotFound.
+	ConnectionByID(ctx context.Context, id uuid.UUID) (Connection, error)
+	ConnectionByExternalID(ctx context.Context, adapter, externalID string) (Connection, error)
+	// SetConnectionWebhook stores the sealed webhook secret, nil removes it; both
+	// forget the last receipt. ErrNotFound unless the tenant has the live connection.
+	SetConnectionWebhook(ctx context.Context, tenant string, id uuid.UUID, secret *SealedCredential) error
+	// ConnectionWebhookSecret is ErrNotFound when the connection has no webhook.
+	ConnectionWebhookSecret(ctx context.Context, id uuid.UUID) (SealedCredential, error)
+	TouchConnectionWebhook(ctx context.Context, id uuid.UUID, at time.Time) error
 	CreateOAuthState(ctx context.Context, hash []byte, tenant, adapter, kind string, expiresAt time.Time) error
 	// ConsumeOAuthState is single use; unknown, used or expired is ErrNotFound.
 	ConsumeOAuthState(ctx context.Context, hash []byte, now time.Time) (tenant, adapter, kind string, err error)

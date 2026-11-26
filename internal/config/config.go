@@ -34,6 +34,10 @@ type Tenant struct {
 	// credentials above came from, index for index.
 	TrackerConnectionID   uuid.UUID
 	CodeHostConnectionIDs []uuid.UUID
+	// TrackerWebhookAt and CodeHostWebhookAt are the last webhook deliveries of
+	// those connections, index for index; zero if none arrived.
+	TrackerWebhookAt  time.Time
+	CodeHostWebhookAt []time.Time
 }
 
 type AdapterRef struct {

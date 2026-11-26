@@ -66,6 +66,7 @@ type Registry struct {
 	cfg    *config.Sync
 	log    *slog.Logger
 	dialer func(addr string) (*grpc.ClientConn, error)
+	now    func() time.Time // decides the streams' poll interval
 
 	mu    sync.Mutex
 	conns map[string]*conn
@@ -105,7 +106,7 @@ func (r *Registry) rejected(ctx context.Context, tenant string, ids []uuid.UUID,
 
 // NewRegistry returns a registry reading adapter addresses from cfg.
 func NewRegistry(cfg *config.Sync, log *slog.Logger) *Registry {
-	return &Registry{cfg: cfg, log: log, conns: map[string]*conn{}, dialer: func(addr string) (*grpc.ClientConn, error) {
+	return &Registry{cfg: cfg, log: log, conns: map[string]*conn{}, now: time.Now, dialer: func(addr string) (*grpc.ClientConn, error) {
 		// ponytail: insecure transport, mTLS later
 		return grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}}

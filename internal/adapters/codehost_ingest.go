@@ -25,14 +25,15 @@ func RunCodeHost(ctx context.Context, cfg *config.Sync, reg *Registry,
 func runCodeHost(ctx context.Context, cfg *config.Sync, reg *Registry,
 	handle func(ctx context.Context, tenant string, ev *pluginv1.CodeHostEvent) error, log *slog.Logger,
 	initial, limit time.Duration) {
-	supervise(ctx, cfg, codeHostKeys, func(runCtx, ctx context.Context, tenant string, repos []string) (bool, error) {
-		return codeHostStreamOnce(runCtx, ctx, reg, tenant, repos, handle, log)
+	want := func(c *config.Config) map[string]streamKey { return codeHostKeys(c, reg.now()) }
+	supervise(ctx, cfg, want, func(runCtx, ctx context.Context, tenant string, key streamKey) (bool, error) {
+		return codeHostStreamOnce(runCtx, ctx, reg, tenant, key, handle, log)
 	}, "codehost", log, initial, limit)
 }
 
 // codeHostKeys maps each tenant with repos and code host credentials to its
-// sorted repos and the hash of all its credentials.
-func codeHostKeys(c *config.Config) map[string]streamKey {
+// sorted repos, the hash of all its credentials and the poll interval at now.
+func codeHostKeys(c *config.Config, now time.Time) map[string]streamKey {
 	out := map[string]streamKey{}
 	for name, t := range c.Tenants {
 		if len(t.CodeHostCredentials) == 0 {
@@ -53,7 +54,7 @@ func codeHostKeys(c *config.Config) map[string]streamKey {
 			_ = binary.Write(h, binary.BigEndian, uint64(len(cred))) // length prefix keeps ["ab","c"] != ["a","bc"]
 			h.Write(cred)
 		}
-		k := streamKey{keys: slices.Compact(repos)}
+		k := streamKey{keys: slices.Compact(repos), poll: pollInterval(now, t.CodeHostWebhookAt...)}
 		copy(k.cred[:], h.Sum(nil))
 		out[name] = k
 	}
@@ -62,7 +63,7 @@ func codeHostKeys(c *config.Config) map[string]streamKey {
 
 // codeHostStreamOnce reads one code host stream until it ends; without
 // supports_review_events it idles until the stream's ctx ends.
-func codeHostStreamOnce(runCtx, ctx context.Context, reg *Registry, tenant string, repos []string,
+func codeHostStreamOnce(runCtx, ctx context.Context, reg *Registry, tenant string, key streamKey,
 	handle func(ctx context.Context, tenant string, ev *pluginv1.CodeHostEvent) error, log *slog.Logger) (bool, error) {
 	cn, creds, ids, err := reg.codeHostConn(ctx, tenant)
 	if err != nil {
@@ -76,7 +77,8 @@ func codeHostStreamOnce(runCtx, ctx context.Context, reg *Registry, tenant strin
 		<-ctx.Done()
 		return false, nil
 	}
-	stream, err := pluginv1.NewCodeHostAdapterClient(cn.cc).StreamEvents(ctx, &pluginv1.StreamCodeHostEventsRequest{Repos: repos, Credentials: creds})
+	stream, err := pluginv1.NewCodeHostAdapterClient(cn.cc).StreamEvents(ctx, &pluginv1.StreamCodeHostEventsRequest{Repos: key.keys, Credentials: creds,
+		PollIntervalSeconds: key.poll})
 	if err != nil {
 		return false, reg.rejected(ctx, tenant, ids, err)
 	}

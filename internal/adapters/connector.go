@@ -190,3 +190,35 @@ func completed(cred *pluginv1.Credential) admin.Completed {
 	}
 	return done
 }
+
+// HandleWebhook passes a webhook delivery to the adapter's service of kind.
+// Error messages are redacted of the secret, in case an adapter echoes it.
+func (c *connector) HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, secret string, headers map[string]string,
+	body []byte, queryToken string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
+	cl, err := c.client(ctx, adapter, kind)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	req := &pluginv1.HandleWebhookRequest{Headers: headers, Body: body, QueryToken: queryToken, Secret: secret}
+	if cred != nil {
+		req.Credential = credential(cred, nil)
+	}
+	fail := func(err error) error {
+		return mapErr(adapter, "handle webhook", redact(err, map[string]string{"secret": secret}))
+	}
+	switch cl := cl.(type) {
+	case pluginv1.TrackerAdapterClient:
+		resp, err := cl.HandleWebhook(ctx, req)
+		if err != nil {
+			return nil, nil, "", fail(err)
+		}
+		return resp.GetEvents(), nil, resp.GetExternalId(), nil
+	case pluginv1.CodeHostAdapterClient:
+		resp, err := cl.HandleWebhook(ctx, req)
+		if err != nil {
+			return nil, nil, "", fail(err)
+		}
+		return nil, resp.GetEvents(), resp.GetExternalId(), nil
+	}
+	return nil, nil, "", fmt.Errorf("%w: unknown adapter kind %q", admin.ErrAdapter, kind)
+}
