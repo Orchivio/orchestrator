@@ -143,7 +143,7 @@ func (f *fakeTracker) emit(ev *pluginv1.TrackerEvent) bool {
 }
 
 func (f *fakeTracker) GetCapabilities(context.Context, *pluginv1.GetCapabilitiesRequest) (*pluginv1.Capabilities, error) {
-	return &pluginv1.Capabilities{ContractVersion: "plugin.v1", AdapterName: "fake-tracker"}, nil
+	return &pluginv1.Capabilities{ContractVersion: "plugin.v1", AdapterName: "fake-tracker", SupportsWebhooks: true}, nil
 }
 
 func (f *fakeTracker) StreamEvents(req *pluginv1.StreamEventsRequest, s grpc.ServerStreamingServer[pluginv1.TrackerEvent]) error {

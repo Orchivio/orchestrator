@@ -42,6 +42,12 @@ type fakeConnector struct {
 	hookTracker    []*pluginv1.TrackerEvent
 	hookCodeHost   []*pluginv1.CodeHostEvent
 	hookExternalID string
+	noWebhooks     bool  // SupportsWebhooks answers false
+	hookErr        error // returned by every HandleWebhook call when set
+}
+
+func (f *fakeConnector) SupportsWebhooks(context.Context, string, string) (bool, error) {
+	return !f.noWebhooks, nil
 }
 
 type webhookCall struct {
@@ -59,6 +65,9 @@ func (f *fakeConnector) HandleWebhook(_ context.Context, adapter, kind string, c
 		call.creds = append(call.creds, string(c))
 	}
 	f.hookCalls = append(f.hookCalls, call)
+	if f.hookErr != nil {
+		return nil, nil, "", f.hookErr
+	}
 	if secret != "" && headers["x-signature"] != secret {
 		return nil, nil, "", fmt.Errorf("handle webhook at %s: %w", adapter, admin.ErrCredentialRejected)
 	}

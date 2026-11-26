@@ -108,6 +108,18 @@ func (c *connector) Form(ctx context.Context, adapter, kind string) ([]admin.For
 	return fields, nil
 }
 
+func (c *connector) SupportsWebhooks(ctx context.Context, adapter, kind string) (bool, error) {
+	cl, err := c.client(ctx, adapter, kind)
+	if err != nil {
+		return false, err
+	}
+	caps, err := cl.GetCapabilities(ctx, &pluginv1.GetCapabilitiesRequest{})
+	if err != nil {
+		return false, mapErr(adapter, "get capabilities", err)
+	}
+	return caps.GetSupportsWebhooks(), nil
+}
+
 func (c *connector) CompleteForm(ctx context.Context, adapter, kind string, fields map[string]string) (admin.Completed, error) {
 	cl, err := c.client(ctx, adapter, kind)
 	if err != nil {

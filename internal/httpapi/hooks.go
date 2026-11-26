@@ -83,11 +83,17 @@ func delivery(w http.ResponseWriter, r *http.Request) (admin.WebhookDelivery, bo
 }
 
 // finish routes the events and answers. Routing errors are logged like
-// stream errors; polling picks up whatever a failed event missed.
+// stream errors and not retried: polling does not re-pick an event whose
+// routing failed after MarkInbound ran, as it is a duplicate by then.
+// Refusals anyone on the internet can provoke (401, 404) log at Debug only.
 func (h *hooks) finish(w http.ResponseWriter, r *http.Request, evs admin.WebhookEvents, err error) {
 	if err != nil {
 		status := hookStatus(err)
-		h.log.Warn("webhook refused", "adapter", r.PathValue("adapter"), "connection", r.PathValue("id"), "status", status, "error", err)
+		level := slog.LevelWarn
+		if status == http.StatusUnauthorized || status == http.StatusNotFound {
+			level = slog.LevelDebug
+		}
+		h.log.Log(r.Context(), level, "webhook refused", "adapter", r.PathValue("adapter"), "connection", r.PathValue("id"), "status", status, "error", err)
 		w.WriteHeader(status)
 		return
 	}

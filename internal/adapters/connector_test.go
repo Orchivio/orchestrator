@@ -34,6 +34,7 @@ type connectServer struct {
 	gotFields   map[string]string
 	gotHook     *pluginv1.HandleWebhookRequest
 	hookErr     error
+	webhooks    bool // supports_webhooks
 }
 
 func (s *connectServer) HandleWebhook(_ context.Context, r *pluginv1.HandleWebhookRequest) (*pluginv1.TrackerWebhookResponse, error) {
@@ -45,7 +46,7 @@ func (s *connectServer) HandleWebhook(_ context.Context, r *pluginv1.HandleWebho
 }
 
 func (s *connectServer) GetCapabilities(context.Context, *pluginv1.GetCapabilitiesRequest) (*pluginv1.Capabilities, error) {
-	return &pluginv1.Capabilities{ContractVersion: contractVersion, AdapterName: s.name, ConnectFields: s.fields}, nil
+	return &pluginv1.Capabilities{ContractVersion: contractVersion, AdapterName: s.name, ConnectFields: s.fields, SupportsWebhooks: s.webhooks}, nil
 }
 
 func (s *connectServer) BeginConnect(_ context.Context, r *pluginv1.BeginConnectRequest) (*pluginv1.BeginConnectResponse, error) {
@@ -253,5 +254,19 @@ func TestConnectorHandleWebhookMapsSignatureErrorAndRedactsSecret(t *testing.T) 
 	var re *admin.RejectedError
 	if !errors.Is(err, admin.ErrCredentialRejected) || errors.As(err, &re) || strings.Contains(err.Error(), "s3cr3t-hook") {
 		t.Fatal(err)
+	}
+}
+
+func TestConnectorSupportsWebhooksReadsCapability(t *testing.T) {
+	c, tr, _ := newTestConnector(t)
+	tr.webhooks = true
+
+	linear, err := c.SupportsWebhooks(t.Context(), "linear", admin.KindTracker)
+	if err != nil || !linear {
+		t.Fatal(linear, err)
+	}
+	github, err := c.SupportsWebhooks(t.Context(), "github", admin.KindCodeHost)
+	if err != nil || github {
+		t.Fatal(github, err)
 	}
 }

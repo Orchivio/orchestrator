@@ -13,11 +13,14 @@ import (
 	"github.com/google/uuid"
 
 	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
+	"github.com/orchivio/orchestrator/internal/config"
 )
 
 const (
 	webhookSecretBytes = 32
 	hooksPath          = "/hooks/"
+	webhookField       = "webhook"
+	msgNoWebhooks      = "adapter does not support webhooks"
 )
 
 // WebhookDelivery is one incoming webhook request as the adapter needs it:
@@ -38,11 +41,26 @@ type WebhookEvents struct {
 
 // EnableWebhook creates or renews the connection's webhook secret and returns
 // it with the URL the provider has to call. This is the only place the secret
-// is ever handed out; it is stored sealed like credentials.
+// is ever handed out; it is stored sealed like credentials. An adapter without
+// supports_webhooks is a validation error on field webhook.
+//
+// App-wide adapters (one webhook for all connections, e.g. a GitHub App) have
+// no capability to tell them apart, so they are not refused here; instead
+// ReceiveWebhook drops a delivery whose external id names another connection.
 func (s *Service) EnableWebhook(ctx context.Context, tenant string, id uuid.UUID) (url, secret string, err error) {
 	c, err := s.GetConnection(ctx, tenant, id)
 	if err != nil {
 		return "", "", err
+	}
+	if err := s.connectionsReady(); err != nil {
+		return "", "", err
+	}
+	supported, err := s.connector.SupportsWebhooks(ctx, c.Adapter, c.Kind)
+	if err != nil {
+		return "", "", err
+	}
+	if !supported {
+		return "", "", &ValidationError{Fields: []config.FieldError{{Field: webhookField, Message: msgNoWebhooks}}}
 	}
 	raw := make([]byte, webhookSecretBytes)
 	if _, err := rand.Read(raw); err != nil {
@@ -112,9 +130,15 @@ func (s *Service) ReceiveWebhook(ctx context.Context, adapter string, id uuid.UU
 	if err != nil {
 		return WebhookEvents{}, err
 	}
-	tracker, codeHost, _, err := s.connector.HandleWebhook(ctx, adapter, c.Kind, cred, all[c.Kind], string(secret), d.Headers, d.Body, d.QueryToken)
+	tracker, codeHost, externalID, err := s.connector.HandleWebhook(ctx, adapter, c.Kind, cred, all[c.Kind], string(secret), d.Headers, d.Body, d.QueryToken)
 	if err != nil {
 		return WebhookEvents{}, webhookErr(adapter, id.String(), err)
+	}
+	if externalID != "" && externalID != c.ExternalID {
+		// e.g. an app-wide adapter verifying with its own secret: the
+		// delivery is about another connection, which polling covers.
+		s.log.Debug("webhook for another connection dropped", "adapter", adapter, "connection", id)
+		return WebhookEvents{}, nil
 	}
 	return s.received(ctx, c, tracker, codeHost)
 }

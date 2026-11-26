@@ -42,6 +42,7 @@ type fakeConnector struct {
 	form                  []admin.FormField
 	formErr               error
 	formCalls             int
+	noWebhooks            bool // SupportsWebhooks answers false
 }
 
 type checkCall struct {
@@ -116,6 +117,10 @@ func (f *fakeConnector) CheckAccess(ctx context.Context, adapter, kind string, c
 		}
 	}
 	return denied, f.checkErr
+}
+
+func (f *fakeConnector) SupportsWebhooks(context.Context, string, string) (bool, error) {
+	return !f.noWebhooks, nil
 }
 
 func (f *fakeConnector) HandleWebhook(context.Context, string, string, []byte, [][]byte, string, map[string]string, []byte,

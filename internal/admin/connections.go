@@ -72,6 +72,8 @@ type Connector interface {
 	Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time) (Completed, error)
 	Disconnect(ctx context.Context, adapter, kind string, data []byte) error
 	CheckAccess(ctx context.Context, adapter, kind string, creds [][]byte, items []string) ([]string, error)
+	// SupportsWebhooks reports the adapter's supports_webhooks capability.
+	SupportsWebhooks(ctx context.Context, adapter, kind string) (bool, error)
 	// HandleWebhook lets the adapter verify and translate a webhook delivery; cred
 	// is the connection's credential, creds all of the tenant's active ones of
 	// kind (as streams get them, e.g. for loop guards). cred, creds and secret

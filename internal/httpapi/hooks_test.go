@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -244,5 +245,130 @@ func TestWebhookResponseLeaksNoSecret(t *testing.T) {
 	}
 	if rec := e.hook("/hooks/linear/"+id, `{}`, "X-Signature", secret); rec.Code != 404 {
 		t.Fatal("after delete:", rec.Code)
+	}
+}
+
+func TestWebhookRefusalsLogAtDebug(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "linear", "ws1")
+	e.enable("acme", id)
+
+	if rec := e.hook("/hooks/linear/"+id, `{}`, "X-Signature", "forged"); rec.Code != 401 {
+		t.Fatal(rec.Code)
+	}
+	if rec := e.hook("/hooks/linear/"+uuid.NewString(), `{}`); rec.Code != 404 {
+		t.Fatal(rec.Code)
+	}
+
+	if logs := e.logs.String(); strings.Count(logs, "level=DEBUG msg=\"webhook refused\"") != 2 || strings.Contains(logs, "level=WARN msg=\"webhook refused\"") {
+		t.Fatalf("logs = %s", logs)
+	}
+}
+
+func TestEnableWebhookWithoutCapabilityIs422(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "linear", "ws1")
+	e.conn.noWebhooks = true
+
+	rec := e.do("POST", "/api/v1/tenants/acme/connections/"+id+"/webhook", "")
+
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"webhook"`) {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if e.store.conns[uuid.MustParse(id)].webhook != nil {
+		t.Fatal("secret stored for an adapter without webhooks")
+	}
+}
+
+func TestWebhookForOtherExternalIDRoutesNothing(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "github", "inst1")
+	_, secret := e.enable("acme", id)
+	e.conn.hookCodeHost = []*pluginv1.CodeHostEvent{{ExternalId: "r1"}}
+	e.conn.hookExternalID = "inst2"
+
+	if rec := e.hook("/hooks/github/"+id, `{}`, "X-Signature", secret); rec.Code != 204 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+
+	if got := e.routedEvents(); len(got) != 0 || e.lastReceived(id) {
+		t.Fatalf("routed = %v", got)
+	}
+	e.conn.hookExternalID = "inst1"
+	if rec := e.hook("/hooks/github/"+id, `{}`, "X-Signature", secret); rec.Code != 204 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if got := e.routedEvents(); !slices.Equal(got, []string{"codehost:acme/r1"}) {
+		t.Fatalf("own external id: routed = %v", got)
+	}
+}
+
+func TestWebhookSkipsBrokenSiblingCredential(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "github", "g1")
+	broken := e.connected("acme", "github", "g2")
+	_, secret := e.enable("acme", id)
+	e.store.conns[uuid.MustParse(broken)].cred.Data = []byte("not sealed")
+	e.conn.hookCodeHost = []*pluginv1.CodeHostEvent{{ExternalId: "r1"}}
+
+	if rec := e.hook("/hooks/github/"+id, `{}`, "X-Signature", secret); rec.Code != 204 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+
+	calls := e.conn.webhookCalls()
+	if len(calls) != 1 || !slices.Equal(calls[0].creds, []string{"plain-secret-g1"}) {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if got := e.routedEvents(); !slices.Equal(got, []string{"codehost:acme/r1"}) {
+		t.Fatalf("routed = %v", got)
+	}
+	if !strings.Contains(e.logs.String(), "connection credential unusable") || !strings.Contains(e.logs.String(), broken) {
+		t.Fatalf("broken credential not logged: %s", e.logs.String())
+	}
+}
+
+func TestWebhookOfUnassignedAdapterIs404(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "linear", "ws1")
+	_, secret := e.enable("acme", id)
+	tn := e.store.tenants["acme"]
+	tn.TrackerAdapter = "other"
+	e.store.tenants["acme"] = tn
+
+	if rec := e.hook("/hooks/linear/"+id, `{}`, "X-Signature", secret); rec.Code != 404 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if calls := e.conn.webhookCalls(); len(calls) != 0 {
+		t.Fatalf("adapter called: %+v", calls)
+	}
+}
+
+func TestAppWideWebhookForInactiveConnectionRoutesNothing(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "github", "inst1")
+	e.store.conns[uuid.MustParse(id)].c.Status = admin.StatusNeedsReauth
+	e.conn.hookCodeHost = []*pluginv1.CodeHostEvent{{ExternalId: "r1"}}
+	e.conn.hookExternalID = "inst1"
+
+	if rec := e.hook("/hooks/github", `{}`); rec.Code != 204 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if got := e.routedEvents(); len(got) != 0 || e.lastReceived(id) {
+		t.Fatalf("routed = %v", got)
+	}
+}
+
+func TestAppWideWebhookInvalidSignatureIs401(t *testing.T) {
+	e := newConnEnv(t)
+	e.connected("acme", "github", "inst1")
+	e.conn.hookCodeHost = []*pluginv1.CodeHostEvent{{ExternalId: "r1"}}
+	e.conn.hookExternalID = "inst1"
+	e.conn.hookErr = fmt.Errorf("handle webhook at github: %w", admin.ErrCredentialRejected)
+
+	if rec := e.hook("/hooks/github", `{}`); rec.Code != 401 || rec.Body.Len() != 0 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if got := e.routedEvents(); len(got) != 0 {
+		t.Fatalf("routed = %v", got)
 	}
 }
