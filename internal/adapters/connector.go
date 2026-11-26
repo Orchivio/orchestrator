@@ -193,7 +193,7 @@ func completed(cred *pluginv1.Credential) admin.Completed {
 
 // HandleWebhook passes a webhook delivery to the adapter's service of kind.
 // Error messages are redacted of the secret, in case an adapter echoes it.
-func (c *connector) HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, secret string, headers map[string]string,
+func (c *connector) HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string,
 	body []byte, queryToken string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
 	cl, err := c.client(ctx, adapter, kind)
 	if err != nil {
@@ -202,6 +202,9 @@ func (c *connector) HandleWebhook(ctx context.Context, adapter, kind string, cre
 	req := &pluginv1.HandleWebhookRequest{Headers: headers, Body: body, QueryToken: queryToken, Secret: secret}
 	if cred != nil {
 		req.Credential = credential(cred, nil)
+	}
+	for _, data := range creds {
+		req.Credentials = append(req.Credentials, credential(data, nil))
 	}
 	fail := func(err error) error {
 		return mapErr(adapter, "handle webhook", redact(err, map[string]string{"secret": secret}))

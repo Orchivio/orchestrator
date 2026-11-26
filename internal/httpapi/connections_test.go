@@ -46,14 +46,19 @@ type fakeConnector struct {
 
 type webhookCall struct {
 	adapter, kind, cred, secret, token, body string
+	creds                                    []string
 	headers                                  map[string]string
 }
 
-func (f *fakeConnector) HandleWebhook(_ context.Context, adapter, kind string, cred []byte, secret string, headers map[string]string,
+func (f *fakeConnector) HandleWebhook(_ context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string,
 	body []byte, token string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.hookCalls = append(f.hookCalls, webhookCall{adapter, kind, string(cred), secret, token, string(body), headers})
+	call := webhookCall{adapter: adapter, kind: kind, cred: string(cred), secret: secret, token: token, body: string(body), headers: headers}
+	for _, c := range creds {
+		call.creds = append(call.creds, string(c))
+	}
+	f.hookCalls = append(f.hookCalls, call)
 	if secret != "" && headers["x-signature"] != secret {
 		return nil, nil, "", fmt.Errorf("handle webhook at %s: %w", adapter, admin.ErrCredentialRejected)
 	}

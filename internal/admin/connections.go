@@ -73,8 +73,10 @@ type Connector interface {
 	Disconnect(ctx context.Context, adapter, kind string, data []byte) error
 	CheckAccess(ctx context.Context, adapter, kind string, creds [][]byte, items []string) ([]string, error)
 	// HandleWebhook lets the adapter verify and translate a webhook delivery; cred
-	// and secret are empty for app-wide webhooks. A bad signature is ErrCredentialRejected.
-	HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, secret string, headers map[string]string, body []byte,
+	// is the connection's credential, creds all of the tenant's active ones of
+	// kind (as streams get them, e.g. for loop guards). cred, creds and secret
+	// are empty for app-wide webhooks. A bad signature is ErrCredentialRejected.
+	HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string, body []byte,
 		queryToken string) (tracker []*pluginv1.TrackerEvent, codehost []*pluginv1.CodeHostEvent, externalID string, err error)
 }
 

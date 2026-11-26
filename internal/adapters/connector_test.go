@@ -232,16 +232,16 @@ func TestConnectorCompleteFormRedactsSecretsAndMapsInvalidArgument(t *testing.T)
 func TestConnectorHandleWebhookByKind(t *testing.T) {
 	c, tr, ch := newTestConnector(t)
 	headers := map[string]string{"x-sig": "v"}
-	tracker, codeHost, ext, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), "sec", headers, []byte("b"), "qt")
+	tracker, codeHost, ext, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), [][]byte{[]byte("cred"), []byte("other")}, "sec", headers, []byte("b"), "qt")
 	if err != nil || len(tracker) != 1 || tracker[0].GetExternalId() != "linear" || codeHost != nil || ext != "ext-linear" {
 		t.Fatal(tracker, codeHost, ext, err)
 	}
 	if r := tr.gotHook; string(r.GetCredential().GetData()) != "cred" || r.GetSecret() != "sec" || r.GetHeaders()["x-sig"] != "v" ||
-		string(r.GetBody()) != "b" || r.GetQueryToken() != "qt" {
+		string(r.GetBody()) != "b" || r.GetQueryToken() != "qt" || len(r.GetCredentials()) != 2 || string(r.GetCredentials()[1].GetData()) != "other" {
 		t.Fatalf("request = %v", r)
 	}
-	tracker, codeHost, ext, err = c.HandleWebhook(t.Context(), "github", admin.KindCodeHost, nil, "", nil, nil, "")
-	if err != nil || tracker != nil || len(codeHost) != 1 || ext != "ext-github" || ch.gotHook.GetCredential() != nil {
+	tracker, codeHost, ext, err = c.HandleWebhook(t.Context(), "github", admin.KindCodeHost, nil, nil, "", nil, nil, "")
+	if err != nil || tracker != nil || len(codeHost) != 1 || ext != "ext-github" || ch.gotHook.GetCredential() != nil || ch.gotHook.GetCredentials() != nil {
 		t.Fatal(tracker, codeHost, ext, err, ch.gotHook)
 	}
 }
@@ -249,7 +249,7 @@ func TestConnectorHandleWebhookByKind(t *testing.T) {
 func TestConnectorHandleWebhookMapsSignatureErrorAndRedactsSecret(t *testing.T) {
 	c, tr, _ := newTestConnector(t)
 	tr.hookErr = status.Error(codes.Unauthenticated, "signature does not match s3cr3t-hook")
-	_, _, _, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), "s3cr3t-hook", nil, nil, "")
+	_, _, _, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), nil, "s3cr3t-hook", nil, nil, "")
 	var re *admin.RejectedError
 	if !errors.Is(err, admin.ErrCredentialRejected) || errors.As(err, &re) || strings.Contains(err.Error(), "s3cr3t-hook") {
 		t.Fatal(err)

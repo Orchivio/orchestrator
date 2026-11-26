@@ -118,7 +118,7 @@ func (f *fakeConnector) CheckAccess(ctx context.Context, adapter, kind string, c
 	return denied, f.checkErr
 }
 
-func (f *fakeConnector) HandleWebhook(context.Context, string, string, []byte, string, map[string]string, []byte,
+func (f *fakeConnector) HandleWebhook(context.Context, string, string, []byte, [][]byte, string, map[string]string, []byte,
 	string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
 	return nil, nil, "", nil
 }

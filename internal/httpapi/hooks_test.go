@@ -87,6 +87,28 @@ func TestWebhookValidSignatureRoutesEvents(t *testing.T) {
 	}
 }
 
+func TestWebhookPassesTenantCredentialsOfKind(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "github", "g1")
+	e.connected("acme", "github", "g2")
+	e.connected("acme", "linear", "ws1")
+	e.connected("beta", "github", "g3")
+	_, secret := e.enable("acme", id)
+
+	if rec := e.hook("/hooks/github/"+id, `{}`, "X-Signature", secret); rec.Code != 204 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+
+	calls := e.conn.webhookCalls()
+	if len(calls) != 1 || calls[0].cred != "plain-secret-g1" {
+		t.Fatalf("calls = %+v", calls)
+	}
+	got := slices.Sorted(slices.Values(calls[0].creds))
+	if !slices.Equal(got, []string{"plain-secret-g1", "plain-secret-g2"}) {
+		t.Fatalf("creds = %v; want both acme code-host credentials", got)
+	}
+}
+
 func TestWebhookInvalidSignatureIs401(t *testing.T) {
 	e := newConnEnv(t)
 	id := e.connected("acme", "linear", "ws1")

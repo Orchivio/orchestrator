@@ -104,7 +104,15 @@ func (s *Service) ReceiveWebhook(ctx context.Context, adapter string, id uuid.UU
 	if err != nil {
 		return WebhookEvents{}, err
 	}
-	tracker, codeHost, _, err := s.connector.HandleWebhook(ctx, adapter, c.Kind, cred, string(secret), d.Headers, d.Body, d.QueryToken)
+	t, err := s.store.GetTenant(ctx, c.TenantSlug)
+	if err != nil {
+		return WebhookEvents{}, err
+	}
+	all, err := s.activeCredentials(ctx, t)
+	if err != nil {
+		return WebhookEvents{}, err
+	}
+	tracker, codeHost, _, err := s.connector.HandleWebhook(ctx, adapter, c.Kind, cred, all[c.Kind], string(secret), d.Headers, d.Body, d.QueryToken)
 	if err != nil {
 		return WebhookEvents{}, webhookErr(adapter, id.String(), err)
 	}
@@ -122,7 +130,7 @@ func (s *Service) ReceiveAppWebhook(ctx context.Context, adapter string, d Webho
 	if err != nil || kind == "" {
 		return WebhookEvents{}, err
 	}
-	tracker, codeHost, externalID, err := s.connector.HandleWebhook(ctx, adapter, kind, nil, "", d.Headers, d.Body, d.QueryToken)
+	tracker, codeHost, externalID, err := s.connector.HandleWebhook(ctx, adapter, kind, nil, nil, "", d.Headers, d.Body, d.QueryToken)
 	if err != nil {
 		return WebhookEvents{}, webhookErr(adapter, "(app-wide)", err)
 	}
