@@ -193,7 +193,12 @@ func hasRole(list, actors []string) bool {
 	return slices.ContainsFunc(actors, func(a string) bool { return contains(list, a) })
 }
 
+// contains compares e-mails and usernames case-insensitively, but ids
+// ("<system>:id:<id>") exactly: ids are opaque and may be case-sensitive.
 func contains(list []string, s string) bool {
+	if _, rest, ok := strings.Cut(s, ":"); ok && strings.HasPrefix(rest, idNamespace) {
+		return slices.Contains(list, s)
+	}
 	return slices.ContainsFunc(list, func(x string) bool { return strings.EqualFold(x, s) })
 }
 

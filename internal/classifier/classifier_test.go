@@ -146,9 +146,21 @@ func TestRoleIDDoesNotMatchEqualUsername(t *testing.T) {
 	if HasAnyRole(p, Identities("acme", &pluginv1.Actor{Id: "12345", Username: "mallory"})) {
 		t.Fatal("an id must not match a username entry")
 	}
+}
+
+func TestUsernameInIDNamespaceDoesNotMatchIDEntry(t *testing.T) {
+	p := fixture()
 	p.Roles.Tasks = []string{"acme:id:12345"}
-	if HasAnyRole(p, Identities("acme", &pluginv1.Actor{Id: "999", Username: "12345"})) {
+	if HasAnyRole(p, Identities("acme", &pluginv1.Actor{Id: "999", Username: "id:12345"})) {
 		t.Fatal("a username must not match an id entry")
+	}
+}
+
+func TestIDEntryMatchesCaseSensitively(t *testing.T) {
+	p := fixture()
+	p.Roles.Tasks = []string{"jira:id:5B10"}
+	if HasAnyRole(p, Identities("jira", &pluginv1.Actor{Id: "5b10"})) {
+		t.Fatal("ids differing in case must not match")
 	}
 }
 
