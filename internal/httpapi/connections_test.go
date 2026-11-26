@@ -153,7 +153,7 @@ func newConnEnv(t *testing.T) *connEnv {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, log))
+	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, fakeCatalog, log))
 	mux.Handle("GET /oauth/callback/{adapter}", httpapi.NewCallback(svc, log))
 	tracker, codeHost := e.route("tracker"), e.route("codehost")
 	mux.Handle("/hooks/", httpapi.NewHooks(svc,

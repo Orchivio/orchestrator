@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/httpapi"
 	"github.com/orchivio/orchestrator/internal/secretbox"
 )
@@ -65,7 +66,7 @@ func newEnvWith(t *testing.T, svc *admin.Service) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, svc: svc, h: httpapi.NewAdmin(svc, slog.New(slog.NewTextHandler(io.Discard, nil))), token: plain}
+	return &env{t: t, svc: svc, h: httpapi.NewAdmin(svc, fakeCatalog, slog.New(slog.NewTextHandler(io.Discard, nil))), token: plain}
 }
 
 func (e *env) do(method, path, body string, hdr ...string) *httptest.ResponseRecorder {
@@ -317,5 +318,78 @@ func TestCommentTriggerRoundTripAndDefault(t *testing.T) {
 	rec = e.do("POST", "/api/v1/tenants/acme/projects", strings.Replace(body, `"ACME"`, `"ACM2"`, 1))
 	if got := e.do("GET", rec.Header().Get("Location"), "").Body.String(); !strings.Contains(got, `"commentTrigger":"mention"`) {
 		t.Fatalf("mention missing in %s", got)
+	}
+}
+
+func fakeCatalog() catalog.Snapshot {
+	return catalog.Snapshot{Source: "embedded", Catalog: catalog.Catalog{Version: 1, Entries: []catalog.Entry{
+		{ID: "base", Name: "Base", Toolchains: []string{"go"}, Image: "ghcr.io/x/base:1", Egress: []string{"proxy.golang.org:443"}}}}}
+}
+
+func sandboxProjectBody(pid, secret string) string {
+	return `{"name":"P","trackerKey":"ACME","profileId":"` + pid + `","repos":[{"slug":"o/x","baseBranch":"main"}],` +
+		`"classifier":{"defaultRepo":"o/x"},"sandbox":{"image":"ghcr.io/x/img:1"},"egress":["proxy.golang.org:443"],` +
+		`"routes":[{"name":"git","url":"https://git.example.com","auth":{"type":"bearer","secret":"` + secret + `"}}]}`
+}
+
+func TestProjectResponseNeverContainsSecret(t *testing.T) {
+	e := newEnv(t)
+	pid := e.seedTenantAndProfile()
+	rec := e.do("POST", "/api/v1/tenants/acme/projects", sandboxProjectBody(pid, "s3cret"))
+	if rec.Code != 201 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	get := e.do("GET", rec.Header().Get("Location"), "")
+	for _, r := range []*httptest.ResponseRecorder{rec, get} {
+		body := r.Body.String()
+		if !strings.Contains(body, `"hasSecret":true`) || strings.Contains(body, "s3cret") || strings.Contains(body, "sealed") {
+			t.Fatalf("body leaks or lacks hasSecret: %s", body)
+		}
+	}
+}
+
+func TestProjectRequestCannotInjectSealed(t *testing.T) {
+	e := newEnv(t)
+	pid := e.seedTenantAndProfile()
+	body := strings.Replace(sandboxProjectBody(pid, "s3cret"), `"secret":"s3cret"`, `"hasSecret":true`, 1)
+	rec := e.do("POST", "/api/v1/tenants/acme/projects", body)
+	if rec.Code == 201 && strings.Contains(rec.Body.String(), `"hasSecret":true`) {
+		t.Fatalf("hasSecret on input must be ignored: %s", rec.Body.String())
+	}
+}
+
+func TestProjectRoundTripKeepsSecret(t *testing.T) {
+	e := newEnv(t)
+	pid := e.seedTenantAndProfile()
+	rec := e.do("POST", "/api/v1/tenants/acme/projects", sandboxProjectBody(pid, "s3cret"))
+	get := e.do("GET", rec.Header().Get("Location"), "")
+	put := e.do("PUT", rec.Header().Get("Location"), get.Body.String(), "If-Match", get.Header().Get("ETag"))
+	if put.Code != 200 || !strings.Contains(put.Body.String(), `"hasSecret":true`) {
+		t.Fatal(put.Code, put.Body.String())
+	}
+}
+
+func TestSandboxCatalogListsEntries(t *testing.T) {
+	e := newEnv(t)
+	got := decode(t, e.do("GET", "/api/v1/sandbox-catalog", ""))
+	entries, _ := got["entries"].([]any)
+	if got["source"] != "embedded" || got["loadedAt"] != nil || len(entries) != 1 || entries[0].(map[string]any)["id"] != "base" {
+		t.Fatalf("got %v", got)
+	}
+	req := httptest.NewRequest("GET", "/api/v1/sandbox-catalog", nil)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatal(rec.Code)
+	}
+}
+
+func TestProjectInvalidEgressIs422(t *testing.T) {
+	e := newEnv(t)
+	pid := e.seedTenantAndProfile()
+	body := strings.Replace(sandboxProjectBody(pid, "s"), `"proxy.golang.org:443"`, `"nope"`, 1)
+	rec := e.do("POST", "/api/v1/tenants/acme/projects", body)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"egress[0]"`) {
+		t.Fatal(rec.Code, rec.Body.String())
 	}
 }

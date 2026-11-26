@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/router"
 )
@@ -38,18 +39,20 @@ var AdminRoutes = []Route{
 	{"GET", "/tenants/{slug}/connections/{adapter}/form"}, {"POST", "/tenants/{slug}/connections/{adapter}/form"},
 	{"GET", "/tenants/{slug}/connections/{id}"}, {"DELETE", "/tenants/{slug}/connections/{id}"},
 	{"POST", "/tenants/{slug}/connections/{id}/webhook"}, {"DELETE", "/tenants/{slug}/connections/{id}/webhook"},
+	{"GET", "/sandbox-catalog"},
 	{"GET", "/tokens"}, {"POST", "/tokens"}, {"DELETE", "/tokens/{id}"},
 }
 
 type adminAPI struct {
-	svc *admin.Service
-	log *slog.Logger
+	svc     *admin.Service
+	catalog func() catalog.Snapshot
+	log     *slog.Logger
 }
 
 // NewAdmin serves the admin REST API under /api/v1, guarded by Authenticate.
 // Every /tenants/{slug} route first checks that the principal sees that tenant.
-func NewAdmin(svc *admin.Service, log *slog.Logger) http.Handler {
-	a := &adminAPI{svc: svc, log: log}
+func NewAdmin(svc *admin.Service, catalog func() catalog.Snapshot, log *slog.Logger) http.Handler {
+	a := &adminAPI{svc: svc, catalog: catalog, log: log}
 	handlers := map[string]http.HandlerFunc{
 		"GET /tenants": a.listTenants, "POST /tenants": a.createTenant,
 		"GET /tenants/{slug}": a.getTenant, "PUT /tenants/{slug}": a.putTenant, "DELETE /tenants/{slug}": a.deleteTenant,
@@ -70,7 +73,8 @@ func NewAdmin(svc *admin.Service, log *slog.Logger) http.Handler {
 		"DELETE /tenants/{slug}/connections/{id}":                a.deleteConnection,
 		"POST /tenants/{slug}/connections/{id}/webhook":          a.enableWebhook,
 		"DELETE /tenants/{slug}/connections/{id}/webhook":        a.disableWebhook,
-		"GET /tokens": a.listTokens, "POST /tokens": a.createToken, "DELETE /tokens/{id}": a.revokeToken,
+		"GET /sandbox-catalog":                                   a.sandboxCatalog,
+		"GET /tokens":                                            a.listTokens, "POST /tokens": a.createToken, "DELETE /tokens/{id}": a.revokeToken,
 	}
 	mux := http.NewServeMux()
 	for _, r := range AdminRoutes {
@@ -141,9 +145,46 @@ type projectDTO struct {
 	StatusMap      map[string]string      `json:"statusMap"`
 	ReviewTrigger  string                 `json:"reviewTrigger"`
 	CommentTrigger string                 `json:"commentTrigger"`
+	Sandbox        *sandboxDTO            `json:"sandbox,omitempty"`
+	Egress         []string               `json:"egress"`
+	Routes         []routeDTO             `json:"routes"`
 	Version        int64                  `json:"version"`
 	CreatedAt      time.Time              `json:"createdAt"`
 	UpdatedAt      time.Time              `json:"updatedAt"`
+}
+
+type sandboxDTO struct {
+	Image        string `json:"image,omitempty"`
+	CatalogEntry string `json:"catalogEntry,omitempty"`
+}
+
+type routeDTO struct {
+	Name string        `json:"name"`
+	URL  string        `json:"url"`
+	Auth *routeAuthDTO `json:"auth,omitempty"`
+}
+
+// routeAuthDTO never carries sealed data: Secret is input only, HasSecret output only.
+type routeAuthDTO struct {
+	Type       string `json:"type,omitempty"`
+	Username   string `json:"username,omitempty"`
+	HeaderName string `json:"headerName,omitempty"`
+	Secret     string `json:"secret,omitempty"`
+	HasSecret  bool   `json:"hasSecret"`
+}
+
+type catalogEntryDTO struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Toolchains []string `json:"toolchains"`
+	Image      string   `json:"image"`
+	Egress     []string `json:"egress"`
+}
+
+type catalogDTO struct {
+	Source   string            `json:"source"`
+	LoadedAt *time.Time        `json:"loadedAt"`
+	Entries  []catalogEntryDTO `json:"entries"`
 }
 
 type tokenDTO struct {
@@ -180,7 +221,40 @@ func profileOut(p admin.Profile) profileDTO {
 func projectOut(p admin.Project) projectDTO {
 	return projectDTO{p.ID.String(), p.Name, p.TrackerKey, p.ProfileID.String(), reposOut(p.Repos), classifierOut(p.Classifier), rolesOut(p.Roles),
 		p.MaxDiffLines, nonNil(p.Milestones), statusMapOut(p.StatusMap), config.Project{ReviewTrigger: p.ReviewTrigger}.EffectiveReviewTrigger(),
-		config.Project{CommentTrigger: p.CommentTrigger}.EffectiveCommentTrigger(), p.Version, p.CreatedAt, p.UpdatedAt}
+		config.Project{CommentTrigger: p.CommentTrigger}.EffectiveCommentTrigger(), sandboxOut(p.Sandbox), nonNil(p.Egress), routesOut(p.Routes),
+		p.Version, p.CreatedAt, p.UpdatedAt}
+}
+
+func sandboxOut(s config.Sandbox) *sandboxDTO {
+	if s == (config.Sandbox{}) {
+		return nil
+	}
+	return &sandboxDTO{Image: s.Image, CatalogEntry: s.CatalogEntry}
+}
+
+func routesOut(routes []admin.Route) []routeDTO {
+	out := make([]routeDTO, len(routes))
+	for i, r := range routes {
+		out[i] = routeDTO{Name: r.Name, URL: r.URL}
+		if r.Auth != nil {
+			out[i].Auth = &routeAuthDTO{Type: r.Auth.Type, Username: r.Auth.Username, HeaderName: r.Auth.HeaderName,
+				HasSecret: r.Auth.Sealed != nil}
+		}
+	}
+	return out
+}
+
+// routesIn maps requests to domain routes; Sealed stays nil so clients cannot inject ciphertext.
+func routesIn(routes []routeDTO) []admin.Route {
+	out := make([]admin.Route, len(routes))
+	for i, r := range routes {
+		out[i] = admin.Route{Name: r.Name, URL: r.URL}
+		if r.Auth != nil {
+			out[i].Auth = &admin.RouteAuth{Type: r.Auth.Type, Username: r.Auth.Username, HeaderName: r.Auth.HeaderName,
+				Secret: r.Auth.Secret}
+		}
+	}
+	return out
 }
 
 func tokenOut(t admin.Token) tokenDTO {
@@ -236,6 +310,13 @@ func (d profileDTO) domain(tenant string, id uuid.UUID) (admin.Profile, error) {
 		Instructions: d.Instructions, MaxDuration: dur}, nil
 }
 
+func sandboxIn(s *sandboxDTO) config.Sandbox {
+	if s == nil {
+		return config.Sandbox{}
+	}
+	return config.Sandbox{Image: s.Image, CatalogEntry: s.CatalogEntry}
+}
+
 func (d projectDTO) domain(tenant string, id uuid.UUID) (admin.Project, error) {
 	profileID, err := uuid.Parse(d.ProfileID)
 	if err != nil {
@@ -243,7 +324,8 @@ func (d projectDTO) domain(tenant string, id uuid.UUID) (admin.Project, error) {
 	}
 	return admin.Project{ID: id, TenantSlug: tenant, Name: d.Name, TrackerKey: d.TrackerKey, ProfileID: profileID,
 		Repos: d.Repos, Classifier: d.Classifier, Roles: d.Roles, MaxDiffLines: d.MaxDiffLines, Milestones: d.Milestones,
-		StatusMap: d.StatusMap, ReviewTrigger: d.ReviewTrigger, CommentTrigger: d.CommentTrigger}, nil
+		StatusMap: d.StatusMap, ReviewTrigger: d.ReviewTrigger, CommentTrigger: d.CommentTrigger,
+		Sandbox: sandboxIn(d.Sandbox), Egress: d.Egress, Routes: routesIn(d.Routes)}, nil
 }
 
 // --- plumbing ---
@@ -572,4 +654,18 @@ func (a *adminAPI) revokeToken(w http.ResponseWriter, r *http.Request) {
 	if id, ok := pathID(w, r); ok {
 		a.noContent(w, a.svc.RevokeTokenFor(r.Context(), principal(r), id))
 	}
+}
+
+// --- sandbox catalog ---
+
+func (a *adminAPI) sandboxCatalog(w http.ResponseWriter, _ *http.Request) {
+	snap := a.catalog()
+	out := catalogDTO{Source: snap.Source, Entries: make([]catalogEntryDTO, len(snap.Catalog.Entries))}
+	if !snap.LoadedAt.IsZero() {
+		out.LoadedAt = &snap.LoadedAt
+	}
+	for i, e := range snap.Catalog.Entries {
+		out.Entries[i] = catalogEntryDTO{e.ID, e.Name, nonNil(e.Toolchains), e.Image, nonNil(e.Egress)}
+	}
+	a.send(w, http.StatusOK, 0, out)
 }

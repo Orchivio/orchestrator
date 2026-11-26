@@ -34,6 +34,7 @@ import (
 	workerv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/worker/v1"
 	"github.com/orchivio/orchestrator/internal/adapters"
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/grpcapi"
 	"github.com/orchivio/orchestrator/internal/httpapi"
@@ -373,7 +374,7 @@ func setup(t *testing.T) *env {
 	}
 	svc.OnChange(cfg.Reload)
 	mux := http.NewServeMux() // as in main.go
-	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, log))
+	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, func() catalog.Snapshot { return catalog.Snapshot{} }, log))
 	mux.Handle("GET /oauth/callback/{adapter}", httpapi.NewCallback(svc, log))
 	api := httptest.NewServer(mux)
 	t.Cleanup(api.Close)

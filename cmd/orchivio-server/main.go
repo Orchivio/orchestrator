@@ -24,6 +24,7 @@ import (
 	"github.com/orchivio/orchestrator/contract/secretref"
 	"github.com/orchivio/orchestrator/internal/adapters"
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/grpcapi"
 	"github.com/orchivio/orchestrator/internal/httpapi"
@@ -63,6 +64,11 @@ func main() {
 	}
 }
 
+const (
+	defaultCatalogURL     = "https://raw.githubusercontent.com/Orchivio/sandbox-images/main/catalog.yaml"
+	defaultCatalogRefresh = "15m"
+)
+
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -76,6 +82,10 @@ func run(parent context.Context, log *slog.Logger) error {
 	// insecure gRPC, bind localhost; mTLS before remote workers.
 	grpcAddr, httpAddr := env("ORCHIVIO_GRPC_ADDR", "127.0.0.1:7070"), env("ORCHIVIO_HTTP_ADDR", "127.0.0.1:8088")
 
+	sandboxCatalog, err := newCatalogLoader(log)
+	if err != nil {
+		return err
+	}
 	db, svc, connReg, err := openService(ctx, log)
 	if err != nil {
 		return err
@@ -115,7 +125,7 @@ func run(parent context.Context, log *slog.Logger) error {
 	}
 	gs := grpc.NewServer()
 	workerv1.RegisterWorkerServiceServer(gs, grpcapi.NewWorker(orch))
-	hs := &http.Server{Addr: httpAddr, Handler: newMux(svc, rt, log), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Addr: httpAddr, Handler: newMux(svc, sandboxCatalog.Current, rt, log), ReadHeaderTimeout: 10 * time.Second}
 
 	errc := make(chan error, 2)
 	background.Add(4)
@@ -163,6 +173,16 @@ func refreshConnections(ctx context.Context, svc *admin.Service, log *slog.Logge
 			}
 		}
 	}
+}
+
+// newCatalogLoader builds the sandbox catalog loader from the environment.
+// ponytail: not started yet (no Run, no UseCatalog), the next task wires that.
+func newCatalogLoader(log *slog.Logger) (*catalog.Loader, error) {
+	refresh, err := time.ParseDuration(env("ORCHIVIO_SANDBOX_CATALOG_REFRESH", defaultCatalogRefresh))
+	if err != nil {
+		return nil, fmt.Errorf("ORCHIVIO_SANDBOX_CATALOG_REFRESH: %w", err)
+	}
+	return catalog.NewLoader(env("ORCHIVIO_SANDBOX_CATALOG_URL", defaultCatalogURL), http.DefaultClient, refresh, time.Now, log)
 }
 
 // openService opens the store and builds the admin service from the
@@ -254,9 +274,9 @@ func runCommand(ctx context.Context, args []string, out io.Writer, log *slog.Log
 
 // newMux serves the admin API, the OAuth callback and the webhooks, whose
 // events go to rt like stream events; everything else is 404.
-func newMux(svc *admin.Service, rt *router.Router, log *slog.Logger) *http.ServeMux {
+func newMux(svc *admin.Service, sandboxCatalog func() catalog.Snapshot, rt *router.Router, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, log))
+	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, sandboxCatalog, log))
 	mux.Handle("GET /oauth/callback/{adapter}", httpapi.NewCallback(svc, log))
 	mux.Handle("/hooks/", httpapi.NewHooks(svc, rt.Handle, rt.HandleReview, log))
 	return mux
