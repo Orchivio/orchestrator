@@ -285,3 +285,15 @@ func TestRunReportsRevokeError(t *testing.T) {
 func TestRunReportsCodeHostInvalidCredentialAccepted(t *testing.T) {
 	assertOnly(t, runCodeHostTarget(t, &fakeCodeHost{withToken: true, invalidCode: codes.Internal}), "invalid-credential")
 }
+
+func TestUnknownRepoKeepsTheKnownRepoForm(t *testing.T) {
+	for known, want := range map[string]string{
+		"acme/app":       "acme/" + unknownRef,
+		"group/sub/proj": "group/sub/" + unknownRef,
+		"app":            unknownRef,
+	} {
+		if got := unknownRepo(known); got != want {
+			t.Errorf("unknownRepo(%q) = %q, want %q", known, got, want)
+		}
+	}
+}

@@ -36,8 +36,14 @@ func unknownTicket(known string) string {
 	return unknownRef
 }
 
-// unknownRepo derives a format-valid repo in the known repo's namespace that should not exist.
-func unknownRepo(known string) string { return path.Dir(known) + "/" + unknownRef }
+// unknownRepo derives a format-valid repo in the known repo's namespace that
+// should not exist; a repo without namespace gets a bare name.
+func unknownRepo(known string) string {
+	if dir := path.Dir(known); dir != "." {
+		return dir + "/" + unknownRef
+	}
+	return unknownRef
+}
 
 // rejectCodes are the acceptable answers to a missing or invalid credential.
 var rejectCodes = []codes.Code{codes.Unauthenticated, codes.InvalidArgument, codes.PermissionDenied}
