@@ -81,9 +81,12 @@ func (f *fakeStore) GetRun(_ context.Context, id uuid.UUID) (*router.Run, error)
 	}
 	return nil, nil
 }
-func (f *fakeStore) UpdateRun(_ context.Context, r router.Run) error {
+func (f *fakeStore) UpdateRun(ctx context.Context, r router.Run) error {
 	if f.failUpdate {
 		return errors.New("db down")
+	}
+	if err := ctx.Err(); err != nil { // like the real store
+		return err
 	}
 	c := r
 	if old, ok := f.runs[r.ID]; ok {
@@ -1004,6 +1007,23 @@ func TestLeaseFailsRunWhenCatalogEntryGone(t *testing.T) {
 	}
 	if f.state() != router.StateFailed || !strings.Contains(f.s.runs[f.run.ID].Result, "no longer exists") {
 		t.Errorf("state = %s, result = %q", f.state(), f.s.runs[f.run.ID].Result)
+	}
+}
+
+// cancellingCatalog knows no entry and cancels the lease poll while
+// answering, like a worker hanging up mid-poll.
+type cancellingCatalog struct{ cancel context.CancelFunc }
+
+func (c cancellingCatalog) Lookup(string) (catalog.Entry, bool) { c.cancel(); return catalog.Entry{}, false }
+
+func TestLeaseFailsGoneEntryRunEvenWhenPollEnds(t *testing.T) {
+	f := newProjectFixture(t, "task", func(p *config.Project) { p.Sandbox = config.Sandbox{CatalogEntry: "gone"} })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.o.UseCatalog(cancellingCatalog{cancel})
+	f.o.Lease(ctx, "w1")
+	if f.state() != router.StateFailed {
+		t.Errorf("state = %s, want failed", f.state())
 	}
 }
 

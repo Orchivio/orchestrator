@@ -146,7 +146,8 @@ func (o *Orchestrator) withProject(ctx context.Context, workerID string, run *ro
 	a.Repos = assignmentRepos(run, project)
 	image, egress, ok := o.sandboxRuntime(project)
 	if !ok {
-		err := o.Complete(ctx, &workerv1.CompleteRunRequest{RunId: run.ID.String(), WorkerId: workerID,
+		// the lease poll may end now; failing the run must not be cut short
+		err := o.Complete(context.WithoutCancel(ctx), &workerv1.CompleteRunRequest{RunId: run.ID.String(), WorkerId: workerID,
 			Outcome: workerv1.CompleteRunRequest_FAILED,
 			Text:    fmt.Sprintf("catalog entry %q no longer exists", project.Sandbox.CatalogEntry)})
 		return nil, err
