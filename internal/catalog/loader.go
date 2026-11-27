@@ -16,6 +16,8 @@ import (
 const (
 	maxBodyBytes = 1 << 20 // 1 MiB
 	maxRedirects = 10
+	// fetchTimeout bounds one Refresh, so a hung response cannot stop Run.
+	fetchTimeout = 30 * time.Second
 )
 
 // Loader fetches the catalog from a URL periodically and keeps the last good
@@ -25,9 +27,11 @@ type Loader struct {
 	logURL  string // url without query/fragment, safe to log
 	client  *http.Client
 	refresh time.Duration
-	now     func() time.Time
-	log     *slog.Logger
-	current atomic.Pointer[Snapshot]
+	// fetchTimeout bounds one Refresh; tests shorten it.
+	fetchTimeout time.Duration
+	now          func() time.Time
+	log          *slog.Logger
+	current      atomic.Pointer[Snapshot]
 }
 
 // NewLoader requires https (plain http only for loopback) and refresh > 0.
@@ -52,7 +56,7 @@ func NewLoader(rawURL string, client *http.Client, refresh time.Duration, now fu
 	if err != nil {
 		return nil, fmt.Errorf("embedded catalog: %w", err)
 	}
-	l := &Loader{url: rawURL, logURL: u.Scheme + "://" + u.Host + u.Path, client: client, refresh: refresh, now: now, log: log}
+	l := &Loader{url: rawURL, logURL: u.Scheme + "://" + u.Host + u.Path, client: client, refresh: refresh, fetchTimeout: fetchTimeout, now: now, log: log}
 	l.current.Store(&Snapshot{Catalog: boot, Source: SourceEmbedded})
 	return l, nil
 }
@@ -89,28 +93,9 @@ func isLoopback(host string) bool {
 // Refresh fetches and validates the catalog; on any error the current
 // snapshot stays unchanged.
 func (l *Loader) Refresh(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.url, nil)
+	body, err := l.fetch(ctx)
 	if err != nil {
-		return errors.New("catalog fetch: bad request")
-	}
-	resp, err := l.client.Do(req)
-	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err // drop the request URL (may carry a query)
-		}
-		return fmt.Errorf("catalog fetch %s: %w", l.logURL, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("catalog fetch %s: status %d", l.logURL, resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
-	if err != nil {
-		return fmt.Errorf("catalog read %s: %w", l.logURL, err)
-	}
-	if len(body) > maxBodyBytes {
-		return fmt.Errorf("catalog fetch %s: body exceeds %d bytes", l.logURL, maxBodyBytes)
+		return err
 	}
 	c, err := Parse(body)
 	if err != nil {
@@ -118,6 +103,36 @@ func (l *Loader) Refresh(ctx context.Context) error {
 	}
 	l.current.Store(&Snapshot{Catalog: c, Source: SourceURL, LoadedAt: l.now()})
 	return nil
+}
+
+// fetch downloads the catalog body within fetchTimeout.
+func (l *Loader) fetch(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, l.fetchTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.url, nil)
+	if err != nil {
+		return nil, errors.New("catalog fetch: bad request")
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err // drop the request URL (may carry a query)
+		}
+		return nil, fmt.Errorf("catalog fetch %s: %w", l.logURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("catalog fetch %s: status %d", l.logURL, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("catalog read %s: %w", l.logURL, err)
+	}
+	if len(body) > maxBodyBytes {
+		return nil, fmt.Errorf("catalog fetch %s: body exceeds %d bytes", l.logURL, maxBodyBytes)
+	}
+	return body, nil
 }
 
 // Run refreshes immediately, then every refresh interval until ctx is done.

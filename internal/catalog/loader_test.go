@@ -144,3 +144,24 @@ func TestLoaderFollowsLoopbackRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLoaderRefreshGivesUpOnHungResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // body never finishes
+	}))
+	t.Cleanup(srv.Close)
+	l := newTestLoader(t, srv.URL)
+	l.fetchTimeout = 50 * time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- l.Refresh(context.Background()) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Refresh still blocked after 5s")
+	}
+}
