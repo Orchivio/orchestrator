@@ -46,6 +46,8 @@ func TestParseRejects(t *testing.T) {
 		"duplicate id":   "version: 1\nentries:\n  - {id: a, name: n, image: i, egress: []}\n  - {id: a, name: n, image: i, egress: []}\n",
 		"uppercase id":   entry("Java", "i", "[]"),
 		"empty image":    entry("a", `""`, "[]"),
+		"invalid image":  entry("a", `"Bad Image"`, "[]"),
+		"option image":   entry("a", `"--privileged"`, "[]"),
 		"egress no port": entry("a", "i", "[maven]"),
 		"egress port 0":  entry("a", "i", "['h:0']"),
 	}

@@ -104,9 +104,15 @@ func validateSandbox(s Sandbox, add addFunc) {
 	if s.Image != "" && s.CatalogEntry != "" {
 		add("sandbox", "set either image or catalogEntry, not both")
 	}
-	if s.Image != "" && !imagePattern.MatchString(s.Image) {
+	if s.Image != "" && !ValidImageRef(s.Image) {
 		add("sandbox.image", "invalid image reference %q", s.Image)
 	}
+}
+
+// ValidImageRef reports whether s looks like an image reference that is safe
+// to hand to podman (lowercase, no spaces, cannot be mistaken for an option).
+func ValidImageRef(s string) bool {
+	return imagePattern.MatchString(s)
 }
 
 func validateEgress(egress []string, add addFunc) {

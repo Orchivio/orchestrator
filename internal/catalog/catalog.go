@@ -86,8 +86,8 @@ func (e Entry) validate() error {
 	if !idPattern.MatchString(e.ID) {
 		return fmt.Errorf("catalog: invalid id %q", e.ID)
 	}
-	if e.Image == "" {
-		return fmt.Errorf("catalog: entry %q has no image", e.ID)
+	if !config.ValidImageRef(e.Image) {
+		return fmt.Errorf("catalog: entry %q has invalid image %q", e.ID, e.Image)
 	}
 	for _, host := range e.Egress {
 		if !config.ValidHostPort(host) {
