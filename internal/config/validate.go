@@ -17,6 +17,11 @@ var (
 	imagePattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]*$`) // ponytail: not the full OCI grammar
 	routeNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 )
+
+// reservedHostPrefix names Orchivio's own containers (proxies, runs); no
+// project may allow egress to them.
+const reservedHostPrefix = "orchivio-"
+
 var trackerKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}$`)
 
 // FieldError names the invalid field (JSON path notation) and why.
@@ -111,6 +116,8 @@ func validateEgress(egress []string, add addFunc) {
 		switch {
 		case !ValidHostPort(e):
 			add(field, "%q is not host:port", e)
+		case strings.HasPrefix(strings.ToLower(e), reservedHostPrefix):
+			add(field, "reserved host %q", e)
 		case seen[e]:
 			add(field, "duplicate entry %q", e)
 		}
@@ -129,14 +136,22 @@ func validateRoutes(routes []Route, add addFunc) {
 			add(prefix+".name", "duplicate route name %q", r.Name)
 		}
 		seen[r.Name] = true
-		if u, err := url.Parse(r.URL); err != nil || u.Scheme != "https" || u.Host == "" {
-			add(prefix+".url", "must be an https URL")
-		} else if u.User != nil {
-			add(prefix+".url", "must not contain credentials; use auth")
-		}
+		validateRouteURL(r.URL, prefix+".url", add)
 		if r.Auth != nil {
 			validateRouteAuth(*r.Auth, prefix+".auth", add)
 		}
+	}
+}
+
+func validateRouteURL(raw, field string, add addFunc) {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || u.Scheme != "https" || u.Host == "":
+		add(field, "must be an https URL")
+	case u.User != nil:
+		add(field, "must not contain credentials; use auth")
+	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
+		add(field, "must not contain query or fragment")
 	}
 }
 
