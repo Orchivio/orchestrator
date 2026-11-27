@@ -27,6 +27,8 @@ services:
       ORCHIVIO_GRPC_ADDR: 0.0.0.0:7070
       ORCHIVIO_HTTP_ADDR: 0.0.0.0:8088
       ORCHIVIO_PUBLIC_URL: ${ORCHIVIO_PUBLIC_URL:-http://localhost:8088}
+      ORCHIVIO_SANDBOX_CATALOG_URL: ${ORCHIVIO_SANDBOX_CATALOG_URL:-}
+      ORCHIVIO_SANDBOX_CATALOG_REFRESH: ${ORCHIVIO_SANDBOX_CATALOG_REFRESH:-}
     ports:
       - "127.0.0.1:8088:8088" # admin API incl. runs (plain HTTP, localhost only); gRPC stays inside the stack
     # Adapters are dialed lazily, so they are not dependencies.
@@ -125,23 +127,6 @@ services:
   # Not included: jira-dc / gitlab-ce containers (large images). Point JIRA_URL
   # and GITLAB_URL at existing instances instead.
 
-  # Credential/egress proxy: the only container on orchivio-sandbox with a way out.
-  proxy:
-    image: ghcr.io/orchivio/worker-podman:${ORCHIVIO_VERSION:-main}
-    container_name: orchivio-proxy
-    command: ["proxy"]
-    environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-      # Upstream calls honour HTTPS_PROXY; CONNECT tunnels dial directly.
-      HTTPS_PROXY: ${HTTPS_PROXY:-}
-      HTTP_PROXY: ${HTTP_PROXY:-}
-      NO_PROXY: ${NO_PROXY:-}
-      SSL_CERT_FILE: ${ORCHIVIO_CA_FILE:+/etc/orchivio/ca.pem}
-    volumes:
-      - ${ORCHIVIO_CA_FILE:-/dev/null}:/etc/orchivio/ca.pem:ro
-    networks: [sandbox, egress]
-
   # Starts sandbox containers through the podman socket. Work dir has the same
   # path in this container and in the podman VM so sandbox mounts resolve.
   worker:
@@ -152,15 +137,21 @@ services:
       ORCHIVIO_WORKER_ID: local-1
       ORCHIVIO_WORK_DIR: ${ORCHIVIO_WORK_DIR}
       ORCHIVIO_SANDBOX_IMAGE: ghcr.io/orchivio/adapter-claude-code:${ORCHIVIO_VERSION:-main}
-      ORCHIVIO_PROXY_URL: http://orchivio-proxy:8090
+      # One proxy container per run (credentials stay here, not in the sandbox).
+      ORCHIVIO_PROXY_IMAGE: ghcr.io/orchivio/worker-podman:${ORCHIVIO_VERSION:-main}
+      ORCHIVIO_EGRESS_NETWORK: orchivio-egress
+      ORCHIVIO_PROXY_ALLOW_CONNECT: ${ORCHIVIO_PROXY_ALLOW_CONNECT:-}
+      ORCHIVIO_PROXY_CA_FILE: ${ORCHIVIO_CA_FILE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       # Host git (clone, push): libcurl reads the lowercase variants. The
       # stack's own names bypass the proxy (gRPC to the orchestrator).
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       HTTP_PROXY: ${HTTP_PROXY:-}
-      NO_PROXY: orchestrator,orchivio-proxy,${NO_PROXY:-}
+      NO_PROXY: orchestrator,${NO_PROXY:-}
       https_proxy: ${HTTPS_PROXY:-}
       http_proxy: ${HTTP_PROXY:-}
-      no_proxy: orchestrator,orchivio-proxy,${NO_PROXY:-}
+      no_proxy: orchestrator,${NO_PROXY:-}
       SSL_CERT_FILE: ${ORCHIVIO_CA_FILE:+/etc/orchivio/ca.pem}
       GIT_SSL_CAINFO: ${ORCHIVIO_CA_FILE:+/etc/orchivio/ca.pem}
     volumes:
@@ -168,12 +159,12 @@ services:
       - ${ORCHIVIO_WORK_DIR}:${ORCHIVIO_WORK_DIR}
       - ${ORCHIVIO_CA_FILE:-/dev/null}:/etc/orchivio/ca.pem:ro
     security_opt: ["label=disable"] # socket access under SELinux in the podman VM
-    depends_on: [orchestrator, proxy]
+    depends_on: [orchestrator]
+    # Membership makes compose create orchivio-egress for the per-run proxies.
+    networks: [default, egress]
 
 networks:
-  sandbox:
-    name: orchivio-sandbox
-    internal: true
+  # Per-run proxies join this network for their way out; compose only creates it.
   egress:
     name: orchivio-egress
 

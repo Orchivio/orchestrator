@@ -1,6 +1,6 @@
 # Lokaler Ende-zu-Ende-Test
 
-Diese Anleitung startet Orchivio komplett auf deinem Rechner (Server, Worker, Linear- und GitHub-Adapter, Postgres, Proxy) und prüft es gegen echtes Linear, echtes GitHub und echtes Claude. Alle Dienste laufen als Container aus den veröffentlichten Images unter `ghcr.io/orchivio/*`; lokal wird nichts gebaut.
+Diese Anleitung startet Orchivio komplett auf deinem Rechner (Server, Worker, Linear- und GitHub-Adapter, Postgres; pro Run startet der Worker zusätzlich einen Proxy) und prüft es gegen echtes Linear, echtes GitHub und echtes Claude. Alle Dienste laufen als Container aus den veröffentlichten Images unter `ghcr.io/orchivio/*`; lokal wird nichts gebaut.
 
 Ohne externe Dienste läuft der automatische Rauchtest:
 
@@ -114,6 +114,23 @@ dev/stop-all.sh                        # stoppt alles, die Datenbank bleibt im V
 
 `run-all.sh` meldet fehlende Variablen mit Namen (nie mit Werten). Nur der HTTP-Port (`127.0.0.1:8088`) ist vom Rechner aus erreichbar: Admin-API inkl. Runs (`/api/v1`, Bearer-Token über unverschlüsseltes HTTP, daher nur lokal); gRPC bleibt im Compose-Netz (unverschlüsselt, ohne Authentifizierung, mTLS vor entfernten Workern). Der Worker startet die Sandboxen über den Podman-Socket der Machine; sein Arbeitsverzeichnis liegt unter `~/.orchivio/work`, weil die Machine das Home-Verzeichnis unter gleichem Pfad einbindet. Mit `ORCHIVIO_PULL=never` nutzt `run-all.sh` lokal vorhandene Images.
 
+## Sandbox-Runtime pro Projekt
+
+Pro Run startet der Worker einen eigenen Proxy `orchivio-proxy-<run-id>` im privaten Netz `orchivio-net-<run-id>`; nur der Proxy hängt zusätzlich am Netz `orchivio-egress` (legt Compose an). Nach dem Run verschwinden Sandbox, Proxy und Netz. Worker-Variablen: `ORCHIVIO_PROXY_IMAGE` (Standard dasselbe Image wie der Worker), `ORCHIVIO_EGRESS_NETWORK`, `ORCHIVIO_PROXY_ALLOW_CONNECT` (kommagetrennte `host:port`-Ziele für CONNECT), `ORCHIVIO_PROXY_CA_FILE` (aus `ORCHIVIO_CA_FILE`), dazu `ANTHROPIC_API_KEY`/`CLAUDE_CODE_OAUTH_TOKEN`. Entfallen sind der Dienst `proxy`, das Netz `orchivio-sandbox`, `ORCHIVIO_SANDBOX_NETWORK`. Im Server steuern `ORCHIVIO_SANDBOX_CATALOG_URL` und `ORCHIVIO_SANDBOX_CATALOG_REFRESH` den Sandbox-Katalog.
+
+Das Projekt wählt Sandbox-Image, Egress-Ziele und Routen per PUT (PUT ersetzt das Projekt: den bisherigen Body mitschicken, ergänzt um `sandbox`, `egress`, `routes`; Routen ohne `auth` sind erlaubt):
+
+```sh
+curl -fsS -X PUT http://localhost:8088/api/v1/tenants/acme/projects/<project-id> \
+  -H "Authorization: Bearer $ORCHIVIO_BOOTSTRAP_TOKEN" -H "Content-Type: application/json" \
+  -d '{ ...bisheriger Body..., "sandbox": {"catalogEntry": "base"},
+       "egress": ["repo.maven.apache.org:443"],
+       "routes": [{"name": "my-nexus", "url": "https://nexus.example.com/repository/maven/"}]}'
+curl -fsS -H "Authorization: Bearer $ORCHIVIO_BOOTSTRAP_TOKEN" http://localhost:8088/api/v1/sandbox-catalog   # wählbare Sandboxen
+```
+
+Feldnamen genau: `api/openapi.yaml`.
+
 ## Live-Test Jira/GitLab
 
 Die Adapter `adapter-jira` (als `adapter-jira-cloud` und `adapter-jira-dc`) und `adapter-gitlab` liegen im Compose-Profil `jira-gitlab`, Linear und GitHub im Profil `linear-github`. Ist `COMPOSE_PROFILES` nicht gesetzt, nimmt `dev/run-all.sh` `linear-github` und startet genau dieselben Dienste wie bisher; Linear-/GitHub-Variablen verlangt es nur, wenn `linear-github` aktiv ist. Die Images liegen auf GHCR, z. B. mit `ORCHIVIO_VERSION=0.1.1`.
@@ -156,11 +173,11 @@ In `dev/compose.yaml` heißen die Werte in der `.env` `GITLAB_CLIENT_ID`/`GITLAB
 
 ### Proxy und eigene CA
 
-- `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` gehen an die Jira-/GitLab-Adapter, an `proxy` und an `worker` (dort zusätzlich klein geschrieben für `git`; `orchestrator` und `orchivio-proxy` stehen im Worker immer in `NO_PROXY`, damit gRPC nicht über den Unternehmens-Proxy läuft). Die Sandbox bleibt unberührt, sie spricht nur mit `proxy`.
-- `ORCHIVIO_CA_FILE`: Pfad eines PEM-Bundles auf dem Rechner (unter `$HOME`, weil die Podman-Machine nur das Home-Verzeichnis einbindet; die Datei muss existieren). Compose bindet es schreibgeschützt als `/etc/orchivio/ca.pem` in `adapter-jira-cloud`, `adapter-jira-dc`, `adapter-gitlab`, `proxy` und `worker` ein und setzt dort `SSL_CERT_FILE=/etc/orchivio/ca.pem` (im Worker auch `GIT_SSL_CAINFO`). Ohne `ORCHIVIO_CA_FILE` wird `/dev/null` eingebunden und `SSL_CERT_FILE` bleibt leer, die Images nutzen ihre eigenen CAs.
+- `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` gehen an die Jira-/GitLab-Adapter, und an `worker` (dort zusätzlich klein geschrieben für `git`; `orchestrator` steht im Worker immer in `NO_PROXY`, damit gRPC nicht über den Unternehmens-Proxy läuft). Der Worker gibt sie an jeden Run-Proxy weiter. Die Sandbox bleibt unberührt, sie spricht nur mit ihrem Run-Proxy.
+- `ORCHIVIO_CA_FILE`: Pfad eines PEM-Bundles auf dem Rechner (unter `$HOME`, weil die Podman-Machine nur das Home-Verzeichnis einbindet; die Datei muss existieren). Compose bindet es schreibgeschützt als `/etc/orchivio/ca.pem` in `adapter-jira-cloud`, `adapter-jira-dc`, `adapter-gitlab` und `worker` ein (der Worker mountet sie zusätzlich in jeden Run-Proxy, `ORCHIVIO_PROXY_CA_FILE`) und setzt dort `SSL_CERT_FILE=/etc/orchivio/ca.pem` (im Worker auch `GIT_SSL_CAINFO`). Ohne `ORCHIVIO_CA_FILE` wird `/dev/null` eingebunden und `SSL_CERT_FILE` bleibt leer, die Images nutzen ihre eigenen CAs.
 - Vorrang: `ORCHIVIO_CA_FILE` bestimmt `SSL_CERT_FILE`; ein `SSL_CERT_FILE` aus `.env` oder Umgebung wird nicht mehr durchgereicht (es war ein Pfad auf dem Rechner, nicht im Container). Wer einen anderen Pfad braucht, setzt ihn in einer `compose.override.yaml`; die gewinnt. `SSL_CERT_DIR` wird weiter durchgereicht.
 - `SSL_CERT_FILE` (Go) und `GIT_SSL_CAINFO` (git) **ersetzen** die System-CAs. Das Bundle muss daher Unternehmens-CA **und** System-CAs enthalten, sonst scheitern z. B. Aufrufe an `api.anthropic.com` (siehe Arbeitslaptop, Schritt 4).
-- Grenze `proxy`: Die Anthropic-Aufrufe (Reverse-Proxy, Go-Standardtransport) gehen über `HTTPS_PROXY`. CONNECT-Tunnel der Sandbox (Allowlist) wählt `proxy` dagegen direkt an; ohne direkten Internetzugang funktionieren sie nicht.
+- Grenze Run-Proxy: Die Anthropic-Aufrufe (Reverse-Proxy, Go-Standardtransport) gehen über `HTTPS_PROXY`. CONNECT-Tunnel der Sandbox (Allowlist) wählt der Run-Proxy dagegen direkt an; ohne direkten Internetzugang funktionieren sie nicht.
 - `worker` (`git` über HTTPS gegen GitLab): Ab worker-podman 0.1.1 reicht der Worker `GIT_SSL_CAINFO`/`GIT_SSL_CAPATH` an `git` weiter (alle anderen `GIT_*` bleiben gesperrt); das `git` im Image ignoriert `SSL_CERT_FILE`, daher setzt Compose im Worker `GIT_SSL_CAINFO`. Proxy-Variablen kommen ebenfalls an. Mit 0.1.0 kommt die CA nicht bei `git` an, deshalb mindestens `ORCHIVIO_VERSION=0.1.1` verwenden.
 
 ### Checkliste (je Jira Data Center, Jira Cloud, GitLab CE/SaaS)
@@ -255,7 +272,7 @@ Für einen Rechner mit nur Jira Data Center und selbst betriebenem GitLab hinter
    ```sh
    dev/run-all.sh       # zieht die Images, startet, ruft dev/seed.sh auf (legt beta an)
    curl -H "Authorization: Bearer $ORCHIVIO_BOOTSTRAP_TOKEN" localhost:8088/api/v1/tenants/beta/connections
-   podman compose -f dev/compose.yaml logs -f adapter-jira-dc adapter-gitlab worker proxy
+   podman compose -f dev/compose.yaml logs -f adapter-jira-dc adapter-gitlab worker
    dev/stop-all.sh      # stoppt alles, die Datenbank bleibt
    ```
 
@@ -288,7 +305,7 @@ Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
 
 ## Logs und Runs
 
-- Logs: `podman compose -f dev/compose.yaml logs -f [orchestrator|worker|adapter-linear|adapter-github|proxy]`.
+- Logs: `podman compose -f dev/compose.yaml logs -f [orchestrator|worker|adapter-linear|adapter-github]`.
 - Projekt-ID ermitteln: `curl -H "Authorization: Bearer $ORCHIVIO_BOOTSTRAP_TOKEN" localhost:8088/api/v1/tenants/acme/projects` liefert die Projekte mit ihrer `id` (`<project-id>` unten).
 - Runs ansehen (Bearer-Token nötig, neueste zuerst; Filter `ticket`, `state`, `limit`, `before`): `curl -H "Authorization: Bearer $ORCHIVIO_BOOTSTRAP_TOKEN" localhost:8088/api/v1/tenants/acme/projects/<project-id>/runs`
 - Einzelner Run mit Events: `curl -H "Authorization: Bearer $ORCHIVIO_BOOTSTRAP_TOKEN" localhost:8088/api/v1/tenants/acme/projects/<project-id>/runs/<run-id>`. Die Run-ID steht in jedem Meilenstein-Kommentar im Ticket und im PR-Text.
