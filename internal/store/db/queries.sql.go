@@ -190,9 +190,9 @@ func (q *Queries) CancelFlagged(ctx context.Context, arg CancelFlaggedParams) (R
 }
 
 const cancelRun = `-- name: CancelRun :one
-UPDATE runs SET state = CASE WHEN state IN ('running', 'pushing') THEN state ELSE 'cancelled' END,
-                cancel_requested = state IN ('running', 'pushing'), updated_at = $2
-WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running', 'pushing')
+UPDATE runs SET state = CASE WHEN state = 'running' THEN state ELSE 'cancelled' END,
+                cancel_requested = state = 'running', updated_at = $2
+WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running')
 RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
 `
 
@@ -201,7 +201,8 @@ type CancelRunParams struct {
 	UpdatedAt time.Time
 }
 
-// running|pushing only get the flag (the worker stops them); other active states end now.
+// running only gets the flag (the worker stops it); other active states end now.
+// pushing is past the point of no return: the finished run wins.
 // SET expressions see the old row, so cancel_requested is computed from the old state.
 func (q *Queries) CancelRun(ctx context.Context, arg CancelRunParams) (Run, error) {
 	row := q.db.QueryRow(ctx, cancelRun, arg.ID, arg.UpdatedAt)

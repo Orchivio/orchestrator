@@ -73,11 +73,12 @@ WHERE id = (SELECT id FROM runs
 RETURNING *;
 
 -- name: CancelRun :one
--- running|pushing only get the flag (the worker stops them); other active states end now.
+-- running only gets the flag (the worker stops it); other active states end now.
+-- pushing is past the point of no return: the finished run wins.
 -- SET expressions see the old row, so cancel_requested is computed from the old state.
-UPDATE runs SET state = CASE WHEN state IN ('running', 'pushing') THEN state ELSE 'cancelled' END,
-                cancel_requested = state IN ('running', 'pushing'), updated_at = $2
-WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running', 'pushing')
+UPDATE runs SET state = CASE WHEN state = 'running' THEN state ELSE 'cancelled' END,
+                cancel_requested = state = 'running', updated_at = $2
+WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running')
 RETURNING *;
 
 -- name: CancelFlagged :one

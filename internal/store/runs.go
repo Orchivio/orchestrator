@@ -47,7 +47,7 @@ func (s *Store) GetProjectRun(ctx context.Context, tenant string, projectID, run
 }
 
 // CancelRun ends a queued, classifying or waiting run now and flags a running
-// or pushing one for its worker; nil, nil when the run is unknown or finished.
+// one for its worker; nil, nil when the run is unknown, pushing or finished.
 func (s *Store) CancelRun(ctx context.Context, id uuid.UUID) (*router.Run, error) {
 	row, err := s.q.CancelRun(ctx, db.CancelRunParams{ID: id, UpdatedAt: s.now()})
 	return runOrNil(row, err)

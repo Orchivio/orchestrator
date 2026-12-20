@@ -107,6 +107,7 @@ func TestCancelRunEndsQueuedAndFlagsRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	finished := newRun(t, s, c, router.StateSucceeded, base)
+	pushing := newRun(t, s, c, router.StatePushing, base)
 
 	got, err := s.CancelRun(ctx, queued.ID)
 	if err != nil || got.State != router.StateCancelled || got.CancelRequested {
@@ -118,6 +119,10 @@ func TestCancelRunEndsQueuedAndFlagsRunning(t *testing.T) {
 	}
 	if got, err := s.CancelRun(ctx, finished.ID); err != nil || got != nil {
 		t.Fatalf("finished: %+v, %v", got, err)
+	}
+	// pushing is past the point of no return: the finished run wins
+	if got, err := s.CancelRun(ctx, pushing.ID); err != nil || got != nil {
+		t.Fatalf("pushing: %+v, %v", got, err)
 	}
 	// UpdateRun keeps the flag: the worker's own writes must not clear it.
 	if err := s.UpdateRun(ctx, running); err != nil {

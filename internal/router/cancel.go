@@ -24,6 +24,7 @@ const (
 	CancelByComment  = "comment"
 
 	TextRunCancelled  = "Run abgebrochen."
+	TextCancelTooLate = "Abbruch kam zu spät: Der Run war schon fertig."
 	eventRunCancelled = "run_cancelled"
 	mentionPrefix     = "@"
 )

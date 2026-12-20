@@ -743,11 +743,17 @@ func TestCredentialsNotRevokedWhileWaiting(t *testing.T) {
 
 func (f *fixture) requestCancel() { f.s.runs[f.run.ID].CancelRequested = true }
 
+func (f *fixture) lateNotice() string {
+	return "Abbruch kam zu spät: Der Run war schon fertig.\n\nRun-ID: `" + f.run.ID.String() + "`"
+}
+
 func (f *fixture) cancelledNotice() string {
 	return "Run abgebrochen.\n\nRun-ID: `" + f.run.ID.String() + "`"
 }
 
-func TestCancelDuringPushOpensNoPullRequest(t *testing.T) {
+// A cancel that arrives after the worker pushed loses: the run finishes and
+// the ticket is told the cancel came too late.
+func TestCancelAfterPushFinishesRunWithLateNotice(t *testing.T) {
 	f := newFixture(t, "task")
 	f.lease(t)
 	f.requestCancel()
@@ -755,14 +761,43 @@ func TestCancelDuringPushOpensNoPullRequest(t *testing.T) {
 	if err := f.complete("w1", workerv1.CompleteRunRequest_PUSHED, "done", map[string]string{"soemii/a": branch}); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.host.prs) != 0 {
+	if len(f.host.prs) != 1 || f.host.prs[0].Repo != "soemii/a" {
 		t.Errorf("pull requests = %v", f.host.prs)
 	}
-	if f.state() != router.StateCancelled {
-		t.Errorf("state = %s", f.state())
+	if f.state() != router.StateSucceeded || len(f.rep.milestones) != 1 {
+		t.Errorf("state = %s milestones = %v", f.state(), f.rep.milestones)
 	}
-	if len(f.followed) != 0 || len(f.rep.milestones) != 0 {
-		t.Errorf("followed = %v milestones = %v", f.followed, f.rep.milestones)
+	if strings.Join(f.rep.notices, "|") != f.lateNotice() {
+		t.Errorf("notices = %q", f.rep.notices)
+	}
+}
+
+func TestCancelBeforeAnswerDeliversAnswerWithLateNotice(t *testing.T) {
+	f := newFixture(t, "question")
+	f.lease(t)
+	f.requestCancel()
+
+	if err := f.complete("w1", workerv1.CompleteRunRequest_ANSWERED, "42", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.state() != router.StateSucceeded || len(f.rep.milestones) != 1 {
+		t.Errorf("state = %s milestones = %v", f.state(), f.rep.milestones)
+	}
+	if strings.Join(f.rep.notices, "|") != f.lateNotice() {
+		t.Errorf("notices = %q", f.rep.notices)
+	}
+}
+
+func TestFailedOutcomeOfCancelRequestedRunEndsCancelled(t *testing.T) {
+	f := newFixture(t, "task")
+	f.lease(t)
+	f.requestCancel()
+
+	if err := f.complete("w1", workerv1.CompleteRunRequest_FAILED, "stopped", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.state() != router.StateCancelled || len(f.rep.milestones) != 0 {
+		t.Errorf("state = %s milestones = %v", f.state(), f.rep.milestones)
 	}
 	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
 		t.Errorf("notices = %q", f.rep.notices)
@@ -815,7 +850,7 @@ func TestLeaseExpiryOfCancelRequestedRunCancels(t *testing.T) {
 	}
 }
 
-func TestCancelWhileOpeningPullRequestsOpensNoMore(t *testing.T) {
+func TestCancelWhilePushingStillOpensAllPullRequests(t *testing.T) {
 	f := newFixture(t, "task")
 	f.lease(t)
 	f.host.onPR = f.requestCancel // the cancel lands while the first pull request is being opened
@@ -824,14 +859,11 @@ func TestCancelWhileOpeningPullRequestsOpensNoMore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.host.prs) != 1 || f.host.prs[0].Repo != "soemii/a" {
-		t.Errorf("pull requests = %v, want only the one in flight", f.host.prs)
+	if len(f.host.prs) != 2 {
+		t.Errorf("pull requests = %v, want both", f.host.prs)
 	}
-	if f.state() != router.StateCancelled || len(f.rep.milestones) != 0 || len(f.followed) != 0 {
-		t.Errorf("state = %s milestones = %v followed = %v", f.state(), f.rep.milestones, f.followed)
-	}
-	if strings.Join(f.rep.notices, "|") != f.cancelledNotice() {
-		t.Errorf("notices = %q", f.rep.notices)
+	if f.state() != router.StateSucceeded {
+		t.Errorf("state = %s", f.state())
 	}
 }
 

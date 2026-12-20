@@ -200,16 +200,19 @@ paths:
       summary: Cancel a run
       description: >
         A classifying, queued or waiting_for_input run is cancelled at once. A
-        running or pushing run is flagged; its worker stops it and nothing more
-        is pushed. If the worker hangs, the run becomes cancelled when its lease
-        ends. The ticket then gets the statusMap entry for cancelled, the run's
-        repo credentials are revoked and the ticket gets a comment with the run id.
+        running run is flagged; its worker stops it and nothing more is pushed.
+        If the worker hangs, the run becomes cancelled when its lease ends. The
+        ticket then gets the statusMap entry for cancelled, the run's repo
+        credentials are revoked and the ticket gets a comment with the run id.
+        A finished run wins: if the worker already pushed or answered when the
+        cancel arrives, the run completes normally and the ticket gets a comment
+        that the cancel came too late. A pushing run can no longer be cancelled.
       operationId: cancelRun
       responses:
         "202": {description: Cancel accepted}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {description: The run has already finished, content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
+        "409": {description: The run has already finished or is pushing, content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
   /tenants/{slug}/connections:
     parameters: [{$ref: "#/components/parameters/Slug"}]
     get:
