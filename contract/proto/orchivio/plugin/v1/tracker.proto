@@ -8,6 +8,7 @@ option go_package = "github.com/orchivio/orchestrator/contract/gen/orchivio/plug
 
 service TrackerAdapter {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (Capabilities);
+  rpc HandleWebhook(HandleWebhookRequest) returns (TrackerWebhookResponse);
   rpc StreamEvents(StreamEventsRequest) returns (stream TrackerEvent);
   rpc GetTicket(GetTicketRequest) returns (Ticket);
   rpc PostComment(PostCommentRequest) returns (PostCommentResponse);
@@ -22,6 +23,12 @@ service TrackerAdapter {
 message StreamEventsRequest {
   repeated string project_keys = 1; // tracker keys (Linear team keys) to watch; empty = invalid
   Credential credential = 2;
+  uint32 poll_interval_seconds = 3; // 0 = adapter default
+}
+
+message TrackerWebhookResponse {
+  repeated TrackerEvent events = 1;
+  string external_id = 2;
 }
 
 message TrackerEvent {
@@ -30,6 +37,7 @@ message TrackerEvent {
     KIND_UNSPECIFIED = 0;
     ASSIGNED = 1;
     COMMENTED = 2;
+    UNASSIGNED = 3;
   }
   Kind kind = 2;
   string ticket_ref = 3;  // "ORC-12"

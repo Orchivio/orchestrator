@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +15,9 @@ import (
 
 	"github.com/google/uuid"
 
+	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/secretbox"
 )
 
@@ -39,6 +42,7 @@ type fakeConnector struct {
 	form                  []admin.FormField
 	formErr               error
 	formCalls             int
+	noWebhooks            bool // SupportsWebhooks answers false
 }
 
 type checkCall struct {
@@ -113,6 +117,15 @@ func (f *fakeConnector) CheckAccess(ctx context.Context, adapter, kind string, c
 		}
 	}
 	return denied, f.checkErr
+}
+
+func (f *fakeConnector) SupportsWebhooks(context.Context, string, string) (bool, error) {
+	return !f.noWebhooks, nil
+}
+
+func (f *fakeConnector) HandleWebhook(context.Context, string, string, []byte, [][]byte, string, map[string]string, []byte,
+	string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
+	return nil, nil, "", nil
 }
 
 type connEnv struct {
@@ -496,5 +509,74 @@ func TestFormConnectRejectsUnknownFieldBeforeAdapter(t *testing.T) {
 	var ve *admin.ValidationError
 	if !errors.As(err, &ve) || ve.Fields[0].Field != "fields.extra" || e.conn.formCalls != 0 {
 		t.Fatal(err, e.conn.formCalls)
+	}
+}
+
+func TestFormConnectNamesFieldTheAdapterRefused(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Required: true}}
+	e.conn.formErr = &admin.RejectedError{Reason: "field token: api scope required"}
+	_, _, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	var ve *admin.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []config.FieldError{{Field: "fields.token", Message: "api scope required"}}; !reflect.DeepEqual(ve.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", ve.Fields, want)
+	}
+}
+
+func TestFormConnectKeepsRefusalOfUnknownFieldGeneric(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Required: true}}
+	e.conn.formErr = &admin.RejectedError{Reason: "field other: nope"}
+	_, _, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	var ve *admin.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []config.FieldError{{Field: "fields", Message: "field other: nope"}}; !reflect.DeepEqual(ve.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", ve.Fields, want)
+	}
+}
+
+// Review focus 5: OAuth for the same target (external_id) as a form
+// connection is a reconnect of that connection, not a duplicate.
+func TestOAuthReconnectReplacesFormConnection(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Label: "Token", Secret: true, Required: true}}
+	e.conn.completed = admin.Completed{Data: []byte(`{"token":"form-token"}`), Label: "Form", ExternalID: "project:42"}
+	form, created, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	if err != nil || !created {
+		t.Fatal(form, created, err)
+	}
+	refresh := e.now.Add(110 * time.Minute)
+
+	if _, err := e.svc.Authorize(ctx, "acme", "github"); err != nil {
+		t.Fatal(err)
+	}
+	e.conn.completed = admin.Completed{Data: []byte(`{"auth":"oauth","access":"a","refresh":"r"}`), RefreshAfter: &refresh, Label: "OAuth", ExternalID: "project:42"}
+	oauth, err := e.svc.Callback(ctx, "github", map[string]string{"code": "c0de", "state": e.conn.state})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := e.svc.ListConnections(ctx, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codeHost []admin.Connection
+	for _, c := range all {
+		if c.Adapter == "github" {
+			codeHost = append(codeHost, c)
+		}
+	}
+	plain, err := e.box.Open(e.store.conns[form.ID].cred.KeyID, e.store.conns[form.ID].cred.Data)
+	if oauth.ID != form.ID || len(codeHost) != 1 || oauth.Label != "OAuth" || oauth.Status != admin.StatusActive ||
+		oauth.RefreshAfter == nil || !oauth.RefreshAfter.Equal(refresh) {
+		t.Fatalf("oauth = %+v; code host connections %+v", oauth, codeHost)
+	}
+	if err != nil || string(plain) != `{"auth":"oauth","access":"a","refresh":"r"}` {
+		t.Fatalf("stored credential %q err %v", plain, err)
 	}
 }

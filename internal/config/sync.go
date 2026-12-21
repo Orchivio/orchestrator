@@ -22,12 +22,12 @@ type Sync struct {
 	src      Source
 	interval time.Duration
 	log      *slog.Logger
-	updates  chan struct{}
 
 	reloadMu sync.Mutex // serializes Load+swap so an older load never overwrites a newer one
 	mu       sync.RWMutex
 	current  *Config
 	lastErr  error
+	subs     []chan struct{}
 }
 
 // NewSync performs the initial load, which must succeed. An empty config is valid.
@@ -36,7 +36,7 @@ func NewSync(ctx context.Context, src Source, interval time.Duration, log *slog.
 	if err != nil {
 		return nil, err
 	}
-	return &Sync{src: src, interval: interval, log: log, updates: make(chan struct{}, 1), current: orEmpty(cfg)}, nil
+	return &Sync{src: src, interval: interval, log: log, current: orEmpty(cfg)}, nil
 }
 
 func orEmpty(c *Config) *Config {
@@ -58,8 +58,16 @@ func (s *Sync) LastError() error {
 	return s.lastErr
 }
 
-// Updates signals (capacity 1, non-blocking) after every successful load.
-func (s *Sync) Updates() <-chan struct{} { return s.updates }
+// Subscribe returns a channel of its own that is signalled (capacity 1,
+// non-blocking) after every successful load. Call it once per consumer:
+// consumers sharing one channel would steal each other's signals.
+func (s *Sync) Subscribe() <-chan struct{} {
+	ch := make(chan struct{}, 1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subs = append(s.subs, ch)
+	return ch
+}
 
 // Run reloads every interval until ctx is done.
 func (s *Sync) Run(ctx context.Context) {
@@ -85,14 +93,17 @@ func (s *Sync) Reload(ctx context.Context) error {
 	if err == nil {
 		s.current = orEmpty(cfg)
 	}
+	subs := s.subs
 	s.mu.Unlock()
 	if err != nil {
 		s.log.Error("config reload failed, keeping last valid config", "error", err)
 		return err
 	}
-	select {
-	case s.updates <- struct{}{}:
-	default:
+	for _, ch := range subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
 	}
 	return nil
 }

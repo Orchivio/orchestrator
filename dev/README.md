@@ -132,6 +132,26 @@ Nur Jira und GitLab ohne Linear/GitHub: siehe [Arbeitslaptop](#arbeitslaptop-jir
 
 `seed.sh` legt zusätzlich den Mandanten `beta` an (Tracker `jira-cloud`, oder `ORCHIVIO_SEED_JIRA_ADAPTER=jira-dc`; Code-Host `gitlab`), verbindet beide per Formular (`POST /api/v1/tenants/beta/connections/{adapter}/form`, Body `{"fields": {...}}`) und legt das Projekt `demo-jira` mit `statusMap` `{"running":"In Progress","succeeded":"In Review","failed":"To Do"}` an. Das passiert nur, wenn `ORCHIVIO_SEED_JIRA_{TOKEN,KEY}` und `ORCHIVIO_SEED_GITLAB_{PATH,TOKEN,REPO}` gesetzt sind (bei `jira-cloud` zusätzlich `ORCHIVIO_SEED_JIRA_{SITE_URL,EMAIL}`; die Formularfelder richten sich nach dem Adapter, bei `jira-dc` nur `token`). Optional: `ORCHIVIO_SEED_JIRA_JQL` setzt den JQL-Filter der Verbindung; `ORCHIVIO_SEED_JIRA_USER` und `ORCHIVIO_SEED_GITLAB_USER` ergänzen die Rollen um `jira:<user>` bzw. `gitlab:<user>` (am besten die ID als `id:<id>`, z. B. `ORCHIVIO_SEED_GITLAB_USER=id:12345`, siehe oben). Rollen werden nur beim Anlegen des Projekts gesetzt. Schlägt beta fehl, gibt `seed.sh` eine Warnung aus und macht mit `acme` weiter. `acme` (Linear/GitHub) legt `seed.sh` nur an, wenn das Profil `linear-github` aktiv ist; sonst meldet es „Mandant acme übersprungen“. Tokens stehen nur in der `.env` und werden nie ausgegeben.
 
+### OAuth für Jira und GitLab
+
+Neben dem Formular können Mandanten Jira und GitLab per OAuth verbinden (`POST /api/v1/tenants/{t}/connections/{adapter}/authorize`, Rücksprung `/oauth/callback/{adapter}`, wie bei Linear und GitHub). Der Adapter bietet OAuth nur an (`supports_oauth_connect`), wenn die Client-ID gesetzt ist und das Secret über die Secret-Referenz aufgelöst wird; sonst bleibt nur das Formular.
+
+| Adapter | Umgebung im Adapter | App beim Anbieter | Redirect-URI |
+|---|---|---|---|
+| `gitlab` | `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET_REF` | Instanz-/Gruppen-Application, Scope `api` | `http://localhost:8088/oauth/callback/gitlab` |
+| `jira-cloud` | `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET_REF` | Atlassian-OAuth-2.0-(3LO)-App, Scopes `read:jira-work write:jira-work read:jira-user offline_access` | `http://localhost:8088/oauth/callback/jira-cloud` |
+| `jira-dc` | `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET_REF` | Application Link „Incoming“ (OAuth 2.0), Scope `WRITE` | `http://localhost:8088/oauth/callback/jira-dc` |
+
+In `dev/compose.yaml` heißen die Werte in der `.env` `GITLAB_CLIENT_ID`/`GITLAB_CLIENT_SECRET`, `JIRA_CLOUD_CLIENT_ID`/`JIRA_CLOUD_CLIENT_SECRET` und `JIRA_DC_CLIENT_ID`/`JIRA_DC_CLIENT_SECRET`; Compose reicht sie als `*_CLIENT_ID` und `*_CLIENT_SECRET_REF=env://…` an den jeweiligen Adapter weiter.
+
+**Wichtig:** Mit OAuth handelt Orchivio als der Mensch, der zugestimmt hat. Dessen eigene Kommentare und Änderungen ignoriert Orchivio (Schleifenschutz). Die Zustimmung also mit einem technischen Nutzer erteilen, nicht mit dem eigenen Konto.
+
+- GitLab: Die Verbindung heißt `user:<id>` und deckt alle Projekte ab, auf denen der Nutzer mindestens Maintainer ist. Eine Gruppen- oder Projektverbindung per Formular geht für ihre Repos vor.
+- Jira Cloud: Die Zustimmung darf genau eine Site freigeben; bei mehreren endet der Rücksprung mit „mehrere Jira-Sites; bitte per Formular verbinden“. Die Verbindung heißt wie beim Formular nach dem Site-Host; erneutes Verbinden per OAuth ersetzt die Formular-Verbindung (die `cloudId` steht nur im Zugangs-Datensatz, für die API-Adresse).
+- Jira DC: Die Verbindung heißt wie beim Formular nach der `serverId`; erneutes Verbinden per OAuth ersetzt die Formular-Verbindung.
+- Ein endgültig abgelehnter Refresh (`invalid_grant`) setzt die Verbindung auf `needs_reauth`. Fehlt dem Adapter nach einem Neustart die OAuth-Konfiguration, antwortet er `UNAVAILABLE`; die Verbindungen bleiben aktiv.
+- Ändert sich die öffentliche URL des Orchestrators, ändert sich die Redirect-URI: beim Anbieter neu eintragen und erneut zustimmen (Jira DC schickt die gespeicherte `redirect_uri` bei jedem Refresh mit).
+
 `adapter-jira-dc` startet ohne `JIRA_URL` nicht und startet im Profil `jira-gitlab` dann in einer Schleife neu. Wer nur Jira Cloud nutzt, stoppt den Container (`podman compose -f dev/compose.yaml stop adapter-jira-dc`); der Rest des Stacks läuft unabhängig davon.
 
 ### Proxy und eigene CA
@@ -242,6 +262,10 @@ Für einen Rechner mit nur Jira Data Center und selbst betriebenem GitLab hinter
    `adapter-jira-cloud` läuft im Profil mit, wird aber ohne Eintrag in `ORCHIVIO_ADAPTERS` nicht genutzt. Beim Klonen und Pushen durch den Worker die Grenze unter [Proxy und eigene CA](#proxy-und-eigene-ca) beachten.
 
 10. **Test durchgehen:** [Checkliste](#checkliste-je-jira-data-center-jira-cloud-gitlab-cesaas) für Jira Data Center und GitLab abhaken.
+
+## Webhooks im Betrieb
+
+Webhook-URLs (`/hooks/{adapter}/{connectionId}`) brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret schickt das Secret als `?token=…` in der URL. Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **keine Query-Strings protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
 
 ## Bauen und Veröffentlichen
 

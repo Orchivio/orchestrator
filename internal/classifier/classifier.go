@@ -177,7 +177,7 @@ func FirstMatch(p config.Project, actors []string) string {
 	}
 	for _, list := range [][]string{p.Roles.Tasks, p.Roles.Questions, repoUsers} {
 		for _, a := range actors {
-			if contains(list, a) {
+			if containsIdentity(list, a) {
 				return a
 			}
 		}
@@ -190,7 +190,21 @@ func FirstMatch(p config.Project, actors []string) string {
 
 // hasRole reports whether any identity is in list.
 func hasRole(list, actors []string) bool {
-	return slices.ContainsFunc(actors, func(a string) bool { return contains(list, a) })
+	return slices.ContainsFunc(actors, func(a string) bool { return containsIdentity(list, a) })
+}
+
+// containsIdentity compares e-mails and usernames case-insensitively; for ids
+// ("<system>:id:<id>") only the system ignores case, the id is opaque and may
+// be case-sensitive.
+func containsIdentity(list []string, s string) bool {
+	system, rest, ok := strings.Cut(s, ":")
+	if !ok || !strings.HasPrefix(rest, idNamespace) {
+		return contains(list, s)
+	}
+	return slices.ContainsFunc(list, func(x string) bool {
+		xs, xr, ok := strings.Cut(x, ":")
+		return ok && strings.EqualFold(xs, system) && xr == rest
+	})
 }
 
 func contains(list []string, s string) bool {

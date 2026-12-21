@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -202,5 +203,81 @@ func TestGetRunReturnsTimelineShape(t *testing.T) {
 	_ = json.Unmarshal(e.do("GET", runsPath(a)+"/"+empty.ID.String(), "").Body.Bytes(), &raw)
 	if string(raw["events"]) != "[]" {
 		t.Errorf("events without any = %s", raw["events"])
+	}
+}
+
+func cancelPath(project string, run uuid.UUID) string {
+	return runsPath(project) + "/" + run.String() + "/cancel"
+}
+
+func TestCancelRunIs202(t *testing.T) {
+	e, a, _ := runsEnv(t)
+	run := e.addRun(a, "RES-1", "running", runsBase)
+	var got []string
+	e.svc.OnCancelRun(func(_ context.Context, r *router.Run, by string) error {
+		got = append(got, r.ID.String()+" "+by)
+		return nil
+	})
+
+	rec := e.do("POST", cancelPath(a, run.ID), "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if strings.Join(got, ",") != run.ID.String()+" api" {
+		t.Errorf("cancelled = %v", got)
+	}
+}
+
+func TestCancelRunIsDetachedFromRequest(t *testing.T) {
+	e, a, _ := runsEnv(t)
+	run := e.addRun(a, "RES-1", "running", runsBase)
+	var cancelErr error
+	e.svc.OnCancelRun(func(ctx context.Context, _ *router.Run, _ string) error {
+		cancelErr = ctx.Err()
+		return nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, "POST", cancelPath(a, run.ID), nil)
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	rec := httptest.NewRecorder()
+
+	e.h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted || cancelErr != nil {
+		t.Fatal(rec.Code, rec.Body.String(), cancelErr)
+	}
+}
+
+func TestCancelFinishedRunIs409(t *testing.T) {
+	e, a, _ := runsEnv(t)
+	run := e.addRun(a, "RES-1", "succeeded", runsBase)
+	called := false
+	e.svc.OnCancelRun(func(context.Context, *router.Run, string) error { called = true; return nil })
+
+	if rec := e.do("POST", cancelPath(a, run.ID), ""); rec.Code != http.StatusConflict {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if called {
+		t.Error("finished run handed to the canceller")
+	}
+}
+
+func TestCancelRunRaceWithFinishIs409(t *testing.T) {
+	e, a, _ := runsEnv(t)
+	run := e.addRun(a, "RES-1", "running", runsBase)
+	e.svc.OnCancelRun(func(context.Context, *router.Run, string) error { return router.ErrRunFinished })
+
+	if rec := e.do("POST", cancelPath(a, run.ID), ""); rec.Code != http.StatusConflict {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+}
+
+func TestCancelRunOfOtherProjectIs404(t *testing.T) {
+	e, a, b := runsEnv(t)
+	run := e.addRun(a, "RES-1", "running", runsBase)
+
+	if rec := e.do("POST", cancelPath(b, run.ID), ""); rec.Code != http.StatusNotFound {
+		t.Fatal(rec.Code, rec.Body.String())
 	}
 }

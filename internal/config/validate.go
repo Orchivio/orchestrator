@@ -66,11 +66,11 @@ func ValidateProject(t Tenant, p Project) []FieldError {
 		}
 	}
 	validateStatusMap(p, add)
-	if rt := p.EffectiveReviewTrigger(); rt != ReviewTriggerMention && rt != ReviewTriggerAny {
-		add("reviewTrigger", "must be %q or %q", ReviewTriggerMention, ReviewTriggerAny)
+	if rt := p.EffectiveReviewTrigger(); rt != TriggerMention && rt != TriggerAny {
+		add("reviewTrigger", "must be %q or %q", TriggerMention, TriggerAny)
 	}
-	if ct := p.EffectiveCommentTrigger(); ct != CommentTriggerMention && ct != CommentTriggerAny {
-		add("commentTrigger", "must be %q or %q", CommentTriggerMention, CommentTriggerAny)
+	if ct := p.EffectiveCommentTrigger(); ct != TriggerMention && ct != TriggerAny {
+		add("commentTrigger", "must be %q or %q", TriggerMention, TriggerAny)
 	}
 	for _, list := range []struct {
 		field   string
@@ -78,7 +78,7 @@ func ValidateProject(t Tenant, p Project) []FieldError {
 	}{{"roles.questions", p.Roles.Questions}, {"roles.tasks", p.Roles.Tasks}} {
 		for i, e := range list.entries {
 			if !roleEmailPattern.MatchString(e) && !roleSystemPattern.MatchString(e) {
-				add(fmt.Sprintf("%s[%d]", list.field, i), "%q is neither an e-mail address nor <system>:<id>", e)
+				add(fmt.Sprintf("%s[%d]", list.field, i), "%q is neither an e-mail address nor <system>:<username> or <system>:id:<id>", e)
 			}
 		}
 	}

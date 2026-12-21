@@ -191,6 +191,28 @@ paths:
         "200": {$ref: "#/components/responses/RunOK"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /tenants/{slug}/projects/{id}/runs/{runId}/cancel:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/Id"}
+      - {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Cancel a run
+      description: >
+        A classifying, queued or waiting_for_input run is cancelled at once. A
+        running run is flagged; its worker stops it and nothing more is pushed.
+        If the worker hangs, the run becomes cancelled when its lease ends. The
+        ticket then gets the statusMap entry for cancelled, the run's repo
+        credentials are revoked and the ticket gets a comment with the run id.
+        A finished run wins: if the worker already pushed or answered when the
+        cancel arrives, the run completes normally and the ticket gets a comment
+        that the cancel came too late. A pushing run can no longer be cancelled.
+      operationId: cancelRun
+      responses:
+        "202": {description: Cancel accepted}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: The run has already finished or is pushing, content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
   /tenants/{slug}/connections:
     parameters: [{$ref: "#/components/parameters/Slug"}]
     get:
@@ -297,6 +319,43 @@ paths:
       operationId: deleteConnection
       responses:
         "204": {description: Disconnected}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /tenants/{slug}/connections/{id}/webhook:
+    parameters: [{$ref: "#/components/parameters/Slug"}, {$ref: "#/components/parameters/Id"}]
+    post:
+      summary: Create or renew the connection's webhook secret; the secret is shown only in this response
+      description: >
+        The provider posts to the returned URL (POST {ORCHIVIO_PUBLIC_URL}/hooks/{adapter}/{connectionId}, no API token,
+        body at most 1 MiB). That endpoint lies outside this API and answers without a body: 204 handled or
+        ignored (also a delivery the adapter attributes to another connection), 400 unreadable body or payload
+        refused by the adapter, 401 bad signature, 404 unknown, inactive or unassigned connection or no webhook,
+        413 body over 1 MiB, 502 adapter error, 503 adapter or connection store unavailable. App-wide adapters
+        receive POST {ORCHIVIO_PUBLIC_URL}/hooks/{adapter} with the same codes; a delivery for no usable
+        connection is 204. Renewing invalidates the previous secret. An adapter without webhook support is 422
+        (field webhook).
+      operationId: enableWebhook
+      responses:
+        "200":
+          description: Webhook URL and secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, secret]
+                properties:
+                  url: {type: string, format: uri}
+                  secret: {type: string, description: 32 random bytes, base64url; never shown again}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      summary: Turn off webhooks for the connection; deliveries are refused and polling returns to its normal pace
+      operationId: disableWebhook
+      responses:
+        "204": {description: Webhook removed}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/Unavailable"}
@@ -472,7 +531,7 @@ components:
         milestones: {type: array, items: {type: string}}
         statusMap:
           type: object
-          description: Tracker status name per run state; states without an entry leave the status alone. A blank (whitespace-only) name is rejected. `cancelled` is accepted but currently never emitted, since runs cannot be cancelled yet
+          description: Tracker status name per run state; states without an entry leave the status alone. A blank (whitespace-only) name is rejected.
           propertyNames: {enum: [running, waiting_for_input, pushing, succeeded, failed, cancelled]}
           additionalProperties: {type: string, minLength: 1}
         reviewTrigger: {type: string, enum: [mention, any], default: mention}
@@ -493,6 +552,12 @@ components:
         label: {type: string, description: Set by the adapter, e.g. workspace name or GitHub login}
         status: {type: string, enum: [active, needs_reauth]}
         createdAt: {type: string, format: date-time}
+        webhook:
+          type: object
+          description: Never contains the secret
+          properties:
+            configured: {type: boolean}
+            lastReceivedAt: {type: [string, "null"], format: date-time}
     Token:
       type: object
       properties:

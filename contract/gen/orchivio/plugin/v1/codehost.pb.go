@@ -65,7 +65,7 @@ func (x CodeHostEvent_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CodeHostEvent_Kind.Descriptor instead.
 func (CodeHostEvent_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{6, 0}
+	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{7, 0}
 }
 
 type IssueRepoCredentialsRequest struct {
@@ -409,11 +409,12 @@ func (x *PullRequest) GetNumber() int64 {
 }
 
 type StreamCodeHostEventsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Repos         []string               `protobuf:"bytes,1,rep,name=repos,proto3" json:"repos,omitempty"` // full paths
-	Credentials   []*Credential          `protobuf:"bytes,2,rep,name=credentials,proto3" json:"credentials,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Repos               []string               `protobuf:"bytes,1,rep,name=repos,proto3" json:"repos,omitempty"` // full paths
+	Credentials         []*Credential          `protobuf:"bytes,2,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	PollIntervalSeconds uint32                 `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"` // 0 = adapter default
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *StreamCodeHostEventsRequest) Reset() {
@@ -460,6 +461,65 @@ func (x *StreamCodeHostEventsRequest) GetCredentials() []*Credential {
 	return nil
 }
 
+func (x *StreamCodeHostEventsRequest) GetPollIntervalSeconds() uint32 {
+	if x != nil {
+		return x.PollIntervalSeconds
+	}
+	return 0
+}
+
+type CodeHostWebhookResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Events        []*CodeHostEvent       `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	ExternalId    string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CodeHostWebhookResponse) Reset() {
+	*x = CodeHostWebhookResponse{}
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CodeHostWebhookResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CodeHostWebhookResponse) ProtoMessage() {}
+
+func (x *CodeHostWebhookResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CodeHostWebhookResponse.ProtoReflect.Descriptor instead.
+func (*CodeHostWebhookResponse) Descriptor() ([]byte, []int) {
+	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CodeHostWebhookResponse) GetEvents() []*CodeHostEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *CodeHostWebhookResponse) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
 type CodeHostEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ExternalId    string                 `protobuf:"bytes,1,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"` // dedup key
@@ -476,7 +536,7 @@ type CodeHostEvent struct {
 
 func (x *CodeHostEvent) Reset() {
 	*x = CodeHostEvent{}
-	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[6]
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -488,7 +548,7 @@ func (x *CodeHostEvent) String() string {
 func (*CodeHostEvent) ProtoMessage() {}
 
 func (x *CodeHostEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[6]
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -501,7 +561,7 @@ func (x *CodeHostEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodeHostEvent.ProtoReflect.Descriptor instead.
 func (*CodeHostEvent) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{6}
+	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CodeHostEvent) GetExternalId() string {
@@ -570,7 +630,7 @@ type RevokeRepoCredentialsRequest struct {
 
 func (x *RevokeRepoCredentialsRequest) Reset() {
 	*x = RevokeRepoCredentialsRequest{}
-	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[7]
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +642,7 @@ func (x *RevokeRepoCredentialsRequest) String() string {
 func (*RevokeRepoCredentialsRequest) ProtoMessage() {}
 
 func (x *RevokeRepoCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[7]
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,7 +655,7 @@ func (x *RevokeRepoCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRepoCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*RevokeRepoCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{7}
+	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RevokeRepoCredentialsRequest) GetCredentialId() string {
@@ -620,7 +680,7 @@ type RevokeRepoCredentialsResponse struct {
 
 func (x *RevokeRepoCredentialsResponse) Reset() {
 	*x = RevokeRepoCredentialsResponse{}
-	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[8]
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -632,7 +692,7 @@ func (x *RevokeRepoCredentialsResponse) String() string {
 func (*RevokeRepoCredentialsResponse) ProtoMessage() {}
 
 func (x *RevokeRepoCredentialsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[8]
+	mi := &file_orchivio_plugin_v1_codehost_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -645,7 +705,7 @@ func (x *RevokeRepoCredentialsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRepoCredentialsResponse.ProtoReflect.Descriptor instead.
 func (*RevokeRepoCredentialsResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{8}
+	return file_orchivio_plugin_v1_codehost_proto_rawDescGZIP(), []int{9}
 }
 
 var File_orchivio_plugin_v1_codehost_proto protoreflect.FileDescriptor
@@ -686,10 +746,15 @@ const file_orchivio_plugin_v1_codehost_proto_rawDesc = "" +
 	"\vcredentials\x18\x06 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\"7\n" +
 	"\vPullRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
-	"\x06number\x18\x02 \x01(\x03R\x06number\"u\n" +
+	"\x06number\x18\x02 \x01(\x03R\x06number\"\xa9\x01\n" +
 	"\x1bStreamCodeHostEventsRequest\x12\x14\n" +
 	"\x05repos\x18\x01 \x03(\tR\x05repos\x12@\n" +
-	"\vcredentials\x18\x02 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\"\xcb\x02\n" +
+	"\vcredentials\x18\x02 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\x122\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"u\n" +
+	"\x17CodeHostWebhookResponse\x129\n" +
+	"\x06events\x18\x01 \x03(\v2!.orchivio.plugin.v1.CodeHostEventR\x06events\x12\x1f\n" +
+	"\vexternal_id\x18\x02 \x01(\tR\n" +
+	"externalId\"\xcb\x02\n" +
 	"\rCodeHostEvent\x12\x1f\n" +
 	"\vexternal_id\x18\x01 \x01(\tR\n" +
 	"externalId\x12:\n" +
@@ -706,9 +771,10 @@ const file_orchivio_plugin_v1_codehost_proto_rawDesc = "" +
 	"\x1cRevokeRepoCredentialsRequest\x12#\n" +
 	"\rcredential_id\x18\x01 \x01(\tR\fcredentialId\x12@\n" +
 	"\vcredentials\x18\x02 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\"\x1f\n" +
-	"\x1dRevokeRepoCredentialsResponse2\x93\b\n" +
+	"\x1dRevokeRepoCredentialsResponse2\xfb\b\n" +
 	"\x0fCodeHostAdapter\x12_\n" +
-	"\x0fGetCapabilities\x12*.orchivio.plugin.v1.GetCapabilitiesRequest\x1a .orchivio.plugin.v1.Capabilities\x12l\n" +
+	"\x0fGetCapabilities\x12*.orchivio.plugin.v1.GetCapabilitiesRequest\x1a .orchivio.plugin.v1.Capabilities\x12f\n" +
+	"\rHandleWebhook\x12(.orchivio.plugin.v1.HandleWebhookRequest\x1a+.orchivio.plugin.v1.CodeHostWebhookResponse\x12l\n" +
 	"\x14IssueRepoCredentials\x12/.orchivio.plugin.v1.IssueRepoCredentialsRequest\x1a#.orchivio.plugin.v1.RepoCredentials\x12d\n" +
 	"\fStreamEvents\x12/.orchivio.plugin.v1.StreamCodeHostEventsRequest\x1a!.orchivio.plugin.v1.CodeHostEvent0\x01\x12|\n" +
 	"\x15RevokeRepoCredentials\x120.orchivio.plugin.v1.RevokeRepoCredentialsRequest\x1a1.orchivio.plugin.v1.RevokeRepoCredentialsResponse\x12^\n" +
@@ -733,7 +799,7 @@ func file_orchivio_plugin_v1_codehost_proto_rawDescGZIP() []byte {
 }
 
 var file_orchivio_plugin_v1_codehost_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_orchivio_plugin_v1_codehost_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_orchivio_plugin_v1_codehost_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_orchivio_plugin_v1_codehost_proto_goTypes = []any{
 	(CodeHostEvent_Kind)(0),               // 0: orchivio.plugin.v1.CodeHostEvent.Kind
 	(*IssueRepoCredentialsRequest)(nil),   // 1: orchivio.plugin.v1.IssueRepoCredentialsRequest
@@ -742,63 +808,68 @@ var file_orchivio_plugin_v1_codehost_proto_goTypes = []any{
 	(*OpenPullRequestRequest)(nil),        // 4: orchivio.plugin.v1.OpenPullRequestRequest
 	(*PullRequest)(nil),                   // 5: orchivio.plugin.v1.PullRequest
 	(*StreamCodeHostEventsRequest)(nil),   // 6: orchivio.plugin.v1.StreamCodeHostEventsRequest
-	(*CodeHostEvent)(nil),                 // 7: orchivio.plugin.v1.CodeHostEvent
-	(*RevokeRepoCredentialsRequest)(nil),  // 8: orchivio.plugin.v1.RevokeRepoCredentialsRequest
-	(*RevokeRepoCredentialsResponse)(nil), // 9: orchivio.plugin.v1.RevokeRepoCredentialsResponse
-	nil,                                   // 10: orchivio.plugin.v1.RepoCredentials.CloneUrlsEntry
-	nil,                                   // 11: orchivio.plugin.v1.RepoCredentials.TokensEntry
-	(*Credential)(nil),                    // 12: orchivio.plugin.v1.Credential
-	(*timestamppb.Timestamp)(nil),         // 13: google.protobuf.Timestamp
-	(*Actor)(nil),                         // 14: orchivio.plugin.v1.Actor
-	(*GetCapabilitiesRequest)(nil),        // 15: orchivio.plugin.v1.GetCapabilitiesRequest
-	(*BeginConnectRequest)(nil),           // 16: orchivio.plugin.v1.BeginConnectRequest
-	(*CompleteConnectRequest)(nil),        // 17: orchivio.plugin.v1.CompleteConnectRequest
-	(*RefreshCredentialRequest)(nil),      // 18: orchivio.plugin.v1.RefreshCredentialRequest
-	(*DisconnectRequest)(nil),             // 19: orchivio.plugin.v1.DisconnectRequest
-	(*CheckAccessRequest)(nil),            // 20: orchivio.plugin.v1.CheckAccessRequest
-	(*Capabilities)(nil),                  // 21: orchivio.plugin.v1.Capabilities
-	(*BeginConnectResponse)(nil),          // 22: orchivio.plugin.v1.BeginConnectResponse
-	(*CompleteConnectResponse)(nil),       // 23: orchivio.plugin.v1.CompleteConnectResponse
-	(*DisconnectResponse)(nil),            // 24: orchivio.plugin.v1.DisconnectResponse
-	(*CheckAccessResponse)(nil),           // 25: orchivio.plugin.v1.CheckAccessResponse
+	(*CodeHostWebhookResponse)(nil),       // 7: orchivio.plugin.v1.CodeHostWebhookResponse
+	(*CodeHostEvent)(nil),                 // 8: orchivio.plugin.v1.CodeHostEvent
+	(*RevokeRepoCredentialsRequest)(nil),  // 9: orchivio.plugin.v1.RevokeRepoCredentialsRequest
+	(*RevokeRepoCredentialsResponse)(nil), // 10: orchivio.plugin.v1.RevokeRepoCredentialsResponse
+	nil,                                   // 11: orchivio.plugin.v1.RepoCredentials.CloneUrlsEntry
+	nil,                                   // 12: orchivio.plugin.v1.RepoCredentials.TokensEntry
+	(*Credential)(nil),                    // 13: orchivio.plugin.v1.Credential
+	(*timestamppb.Timestamp)(nil),         // 14: google.protobuf.Timestamp
+	(*Actor)(nil),                         // 15: orchivio.plugin.v1.Actor
+	(*GetCapabilitiesRequest)(nil),        // 16: orchivio.plugin.v1.GetCapabilitiesRequest
+	(*HandleWebhookRequest)(nil),          // 17: orchivio.plugin.v1.HandleWebhookRequest
+	(*BeginConnectRequest)(nil),           // 18: orchivio.plugin.v1.BeginConnectRequest
+	(*CompleteConnectRequest)(nil),        // 19: orchivio.plugin.v1.CompleteConnectRequest
+	(*RefreshCredentialRequest)(nil),      // 20: orchivio.plugin.v1.RefreshCredentialRequest
+	(*DisconnectRequest)(nil),             // 21: orchivio.plugin.v1.DisconnectRequest
+	(*CheckAccessRequest)(nil),            // 22: orchivio.plugin.v1.CheckAccessRequest
+	(*Capabilities)(nil),                  // 23: orchivio.plugin.v1.Capabilities
+	(*BeginConnectResponse)(nil),          // 24: orchivio.plugin.v1.BeginConnectResponse
+	(*CompleteConnectResponse)(nil),       // 25: orchivio.plugin.v1.CompleteConnectResponse
+	(*DisconnectResponse)(nil),            // 26: orchivio.plugin.v1.DisconnectResponse
+	(*CheckAccessResponse)(nil),           // 27: orchivio.plugin.v1.CheckAccessResponse
 }
 var file_orchivio_plugin_v1_codehost_proto_depIdxs = []int32{
-	12, // 0: orchivio.plugin.v1.IssueRepoCredentialsRequest.credentials:type_name -> orchivio.plugin.v1.Credential
-	13, // 1: orchivio.plugin.v1.RepoCredentials.expires_at:type_name -> google.protobuf.Timestamp
-	10, // 2: orchivio.plugin.v1.RepoCredentials.clone_urls:type_name -> orchivio.plugin.v1.RepoCredentials.CloneUrlsEntry
-	11, // 3: orchivio.plugin.v1.RepoCredentials.tokens:type_name -> orchivio.plugin.v1.RepoCredentials.TokensEntry
-	13, // 4: orchivio.plugin.v1.RepoToken.expires_at:type_name -> google.protobuf.Timestamp
-	12, // 5: orchivio.plugin.v1.OpenPullRequestRequest.credentials:type_name -> orchivio.plugin.v1.Credential
-	12, // 6: orchivio.plugin.v1.StreamCodeHostEventsRequest.credentials:type_name -> orchivio.plugin.v1.Credential
-	0,  // 7: orchivio.plugin.v1.CodeHostEvent.kind:type_name -> orchivio.plugin.v1.CodeHostEvent.Kind
-	14, // 8: orchivio.plugin.v1.CodeHostEvent.actor:type_name -> orchivio.plugin.v1.Actor
-	12, // 9: orchivio.plugin.v1.RevokeRepoCredentialsRequest.credentials:type_name -> orchivio.plugin.v1.Credential
-	3,  // 10: orchivio.plugin.v1.RepoCredentials.TokensEntry.value:type_name -> orchivio.plugin.v1.RepoToken
-	15, // 11: orchivio.plugin.v1.CodeHostAdapter.GetCapabilities:input_type -> orchivio.plugin.v1.GetCapabilitiesRequest
-	1,  // 12: orchivio.plugin.v1.CodeHostAdapter.IssueRepoCredentials:input_type -> orchivio.plugin.v1.IssueRepoCredentialsRequest
-	6,  // 13: orchivio.plugin.v1.CodeHostAdapter.StreamEvents:input_type -> orchivio.plugin.v1.StreamCodeHostEventsRequest
-	8,  // 14: orchivio.plugin.v1.CodeHostAdapter.RevokeRepoCredentials:input_type -> orchivio.plugin.v1.RevokeRepoCredentialsRequest
-	4,  // 15: orchivio.plugin.v1.CodeHostAdapter.OpenPullRequest:input_type -> orchivio.plugin.v1.OpenPullRequestRequest
-	16, // 16: orchivio.plugin.v1.CodeHostAdapter.BeginConnect:input_type -> orchivio.plugin.v1.BeginConnectRequest
-	17, // 17: orchivio.plugin.v1.CodeHostAdapter.CompleteConnect:input_type -> orchivio.plugin.v1.CompleteConnectRequest
-	18, // 18: orchivio.plugin.v1.CodeHostAdapter.RefreshCredential:input_type -> orchivio.plugin.v1.RefreshCredentialRequest
-	19, // 19: orchivio.plugin.v1.CodeHostAdapter.Disconnect:input_type -> orchivio.plugin.v1.DisconnectRequest
-	20, // 20: orchivio.plugin.v1.CodeHostAdapter.CheckAccess:input_type -> orchivio.plugin.v1.CheckAccessRequest
-	21, // 21: orchivio.plugin.v1.CodeHostAdapter.GetCapabilities:output_type -> orchivio.plugin.v1.Capabilities
-	2,  // 22: orchivio.plugin.v1.CodeHostAdapter.IssueRepoCredentials:output_type -> orchivio.plugin.v1.RepoCredentials
-	7,  // 23: orchivio.plugin.v1.CodeHostAdapter.StreamEvents:output_type -> orchivio.plugin.v1.CodeHostEvent
-	9,  // 24: orchivio.plugin.v1.CodeHostAdapter.RevokeRepoCredentials:output_type -> orchivio.plugin.v1.RevokeRepoCredentialsResponse
-	5,  // 25: orchivio.plugin.v1.CodeHostAdapter.OpenPullRequest:output_type -> orchivio.plugin.v1.PullRequest
-	22, // 26: orchivio.plugin.v1.CodeHostAdapter.BeginConnect:output_type -> orchivio.plugin.v1.BeginConnectResponse
-	23, // 27: orchivio.plugin.v1.CodeHostAdapter.CompleteConnect:output_type -> orchivio.plugin.v1.CompleteConnectResponse
-	12, // 28: orchivio.plugin.v1.CodeHostAdapter.RefreshCredential:output_type -> orchivio.plugin.v1.Credential
-	24, // 29: orchivio.plugin.v1.CodeHostAdapter.Disconnect:output_type -> orchivio.plugin.v1.DisconnectResponse
-	25, // 30: orchivio.plugin.v1.CodeHostAdapter.CheckAccess:output_type -> orchivio.plugin.v1.CheckAccessResponse
-	21, // [21:31] is the sub-list for method output_type
-	11, // [11:21] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	13, // 0: orchivio.plugin.v1.IssueRepoCredentialsRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	14, // 1: orchivio.plugin.v1.RepoCredentials.expires_at:type_name -> google.protobuf.Timestamp
+	11, // 2: orchivio.plugin.v1.RepoCredentials.clone_urls:type_name -> orchivio.plugin.v1.RepoCredentials.CloneUrlsEntry
+	12, // 3: orchivio.plugin.v1.RepoCredentials.tokens:type_name -> orchivio.plugin.v1.RepoCredentials.TokensEntry
+	14, // 4: orchivio.plugin.v1.RepoToken.expires_at:type_name -> google.protobuf.Timestamp
+	13, // 5: orchivio.plugin.v1.OpenPullRequestRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	13, // 6: orchivio.plugin.v1.StreamCodeHostEventsRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	8,  // 7: orchivio.plugin.v1.CodeHostWebhookResponse.events:type_name -> orchivio.plugin.v1.CodeHostEvent
+	0,  // 8: orchivio.plugin.v1.CodeHostEvent.kind:type_name -> orchivio.plugin.v1.CodeHostEvent.Kind
+	15, // 9: orchivio.plugin.v1.CodeHostEvent.actor:type_name -> orchivio.plugin.v1.Actor
+	13, // 10: orchivio.plugin.v1.RevokeRepoCredentialsRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	3,  // 11: orchivio.plugin.v1.RepoCredentials.TokensEntry.value:type_name -> orchivio.plugin.v1.RepoToken
+	16, // 12: orchivio.plugin.v1.CodeHostAdapter.GetCapabilities:input_type -> orchivio.plugin.v1.GetCapabilitiesRequest
+	17, // 13: orchivio.plugin.v1.CodeHostAdapter.HandleWebhook:input_type -> orchivio.plugin.v1.HandleWebhookRequest
+	1,  // 14: orchivio.plugin.v1.CodeHostAdapter.IssueRepoCredentials:input_type -> orchivio.plugin.v1.IssueRepoCredentialsRequest
+	6,  // 15: orchivio.plugin.v1.CodeHostAdapter.StreamEvents:input_type -> orchivio.plugin.v1.StreamCodeHostEventsRequest
+	9,  // 16: orchivio.plugin.v1.CodeHostAdapter.RevokeRepoCredentials:input_type -> orchivio.plugin.v1.RevokeRepoCredentialsRequest
+	4,  // 17: orchivio.plugin.v1.CodeHostAdapter.OpenPullRequest:input_type -> orchivio.plugin.v1.OpenPullRequestRequest
+	18, // 18: orchivio.plugin.v1.CodeHostAdapter.BeginConnect:input_type -> orchivio.plugin.v1.BeginConnectRequest
+	19, // 19: orchivio.plugin.v1.CodeHostAdapter.CompleteConnect:input_type -> orchivio.plugin.v1.CompleteConnectRequest
+	20, // 20: orchivio.plugin.v1.CodeHostAdapter.RefreshCredential:input_type -> orchivio.plugin.v1.RefreshCredentialRequest
+	21, // 21: orchivio.plugin.v1.CodeHostAdapter.Disconnect:input_type -> orchivio.plugin.v1.DisconnectRequest
+	22, // 22: orchivio.plugin.v1.CodeHostAdapter.CheckAccess:input_type -> orchivio.plugin.v1.CheckAccessRequest
+	23, // 23: orchivio.plugin.v1.CodeHostAdapter.GetCapabilities:output_type -> orchivio.plugin.v1.Capabilities
+	7,  // 24: orchivio.plugin.v1.CodeHostAdapter.HandleWebhook:output_type -> orchivio.plugin.v1.CodeHostWebhookResponse
+	2,  // 25: orchivio.plugin.v1.CodeHostAdapter.IssueRepoCredentials:output_type -> orchivio.plugin.v1.RepoCredentials
+	8,  // 26: orchivio.plugin.v1.CodeHostAdapter.StreamEvents:output_type -> orchivio.plugin.v1.CodeHostEvent
+	10, // 27: orchivio.plugin.v1.CodeHostAdapter.RevokeRepoCredentials:output_type -> orchivio.plugin.v1.RevokeRepoCredentialsResponse
+	5,  // 28: orchivio.plugin.v1.CodeHostAdapter.OpenPullRequest:output_type -> orchivio.plugin.v1.PullRequest
+	24, // 29: orchivio.plugin.v1.CodeHostAdapter.BeginConnect:output_type -> orchivio.plugin.v1.BeginConnectResponse
+	25, // 30: orchivio.plugin.v1.CodeHostAdapter.CompleteConnect:output_type -> orchivio.plugin.v1.CompleteConnectResponse
+	13, // 31: orchivio.plugin.v1.CodeHostAdapter.RefreshCredential:output_type -> orchivio.plugin.v1.Credential
+	26, // 32: orchivio.plugin.v1.CodeHostAdapter.Disconnect:output_type -> orchivio.plugin.v1.DisconnectResponse
+	27, // 33: orchivio.plugin.v1.CodeHostAdapter.CheckAccess:output_type -> orchivio.plugin.v1.CheckAccessResponse
+	23, // [23:34] is the sub-list for method output_type
+	12, // [12:23] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_orchivio_plugin_v1_codehost_proto_init() }
@@ -813,7 +884,7 @@ func file_orchivio_plugin_v1_codehost_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orchivio_plugin_v1_codehost_proto_rawDesc), len(file_orchivio_plugin_v1_codehost_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

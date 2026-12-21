@@ -117,3 +117,61 @@ func TestV04ServicesHaveNewRPCs(t *testing.T) {
 		t.Error("CodeHostAdapter.RevokeRepoCredentials missing")
 	}
 }
+
+func TestV05FieldNumbersAreStable(t *testing.T) {
+	webhookRequest := (&pluginv1.HandleWebhookRequest{}).ProtoReflect().Descriptor()
+	trackerResponse := (&pluginv1.TrackerWebhookResponse{}).ProtoReflect().Descriptor()
+	hostResponse := (&pluginv1.CodeHostWebhookResponse{}).ProtoReflect().Descriptor()
+	trackerStream := (&pluginv1.StreamEventsRequest{}).ProtoReflect().Descriptor()
+	hostStream := (&pluginv1.StreamCodeHostEventsRequest{}).ProtoReflect().Descriptor()
+	capabilities := (&pluginv1.Capabilities{}).ProtoReflect().Descriptor()
+	cases := []struct {
+		msg   protoreflect.MessageDescriptor
+		field protoreflect.Name
+		num   protoreflect.FieldNumber
+		kind  protoreflect.Kind
+		isMap bool
+	}{
+		{webhookRequest, "credential", 1, protoreflect.MessageKind, false},
+		{webhookRequest, "headers", 2, protoreflect.MessageKind, true},
+		{webhookRequest, "body", 3, protoreflect.BytesKind, false},
+		{webhookRequest, "query_token", 4, protoreflect.StringKind, false},
+		{webhookRequest, "secret", 5, protoreflect.StringKind, false},
+		{webhookRequest, "credentials", 6, protoreflect.MessageKind, false},
+		{trackerResponse, "events", 1, protoreflect.MessageKind, false},
+		{trackerResponse, "external_id", 2, protoreflect.StringKind, false},
+		{hostResponse, "events", 1, protoreflect.MessageKind, false},
+		{hostResponse, "external_id", 2, protoreflect.StringKind, false},
+		{trackerStream, "poll_interval_seconds", 3, protoreflect.Uint32Kind, false},
+		{hostStream, "poll_interval_seconds", 3, protoreflect.Uint32Kind, false},
+		{capabilities, "supports_oauth_connect", 10, protoreflect.BoolKind, false},
+	}
+	for _, c := range cases {
+		f := c.msg.Fields().ByName(c.field)
+		if f == nil {
+			t.Errorf("%s.%s: missing", c.msg.Name(), c.field)
+			continue
+		}
+		if f.Number() != c.num || f.Kind() != c.kind || f.IsMap() != c.isMap {
+			t.Errorf("%s.%s: got number %d kind %v map %v, want number %d kind %v map %v",
+				c.msg.Name(), c.field, f.Number(), f.Kind(), f.IsMap(), c.num, c.kind, c.isMap)
+		}
+	}
+	if f := webhookRequest.Fields().ByName("credentials"); f == nil || !f.IsList() {
+		t.Errorf("HandleWebhookRequest.credentials must be repeated")
+	}
+	if got := pluginv1.TrackerEvent_UNASSIGNED.Number(); got != 3 {
+		t.Errorf("TrackerEvent.UNASSIGNED = %d, want 3", got)
+	}
+}
+
+func TestV05ServicesHaveHandleWebhook(t *testing.T) {
+	tracker := pluginv1.File_orchivio_plugin_v1_tracker_proto.Services().ByName("TrackerAdapter")
+	host := pluginv1.File_orchivio_plugin_v1_codehost_proto.Services().ByName("CodeHostAdapter")
+	for name, svc := range map[string]protoreflect.ServiceDescriptor{"TrackerAdapter": tracker, "CodeHostAdapter": host} {
+		m := svc.Methods().ByName("HandleWebhook")
+		if m == nil || m.IsStreamingClient() || m.IsStreamingServer() {
+			t.Errorf("%s.HandleWebhook must exist and be unary", name)
+		}
+	}
+}

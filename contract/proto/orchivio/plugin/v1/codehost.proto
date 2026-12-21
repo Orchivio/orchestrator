@@ -9,6 +9,7 @@ option go_package = "github.com/orchivio/orchestrator/contract/gen/orchivio/plug
 
 service CodeHostAdapter {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (Capabilities);
+  rpc HandleWebhook(HandleWebhookRequest) returns (CodeHostWebhookResponse);
   rpc IssueRepoCredentials(IssueRepoCredentialsRequest) returns (RepoCredentials);
   rpc StreamEvents(StreamCodeHostEventsRequest) returns (stream CodeHostEvent);
   rpc RevokeRepoCredentials(RevokeRepoCredentialsRequest) returns (RevokeRepoCredentialsResponse);
@@ -58,6 +59,12 @@ message PullRequest {
 message StreamCodeHostEventsRequest {
   repeated string repos = 1; // full paths
   repeated Credential credentials = 2;
+  uint32 poll_interval_seconds = 3; // 0 = adapter default
+}
+
+message CodeHostWebhookResponse {
+  repeated CodeHostEvent events = 1;
+  string external_id = 2;
 }
 
 message CodeHostEvent {

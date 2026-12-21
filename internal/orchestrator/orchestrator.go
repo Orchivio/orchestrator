@@ -38,6 +38,10 @@ var (
 	ErrBranchMismatch = errors.New("pushed branch does not match the run branch")
 	// ErrInvalidEvent is returned for event types outside the normalized set.
 	ErrInvalidEvent = errors.New("invalid event type")
+	// ErrCancelRequested is returned to the worker of a run that is to stop.
+	ErrCancelRequested = errors.New("run is cancelled, stop it")
+	// errCancelledMeanwhile aborts a completion that a cancel request overtook.
+	errCancelledMeanwhile = errors.New("run was cancelled meanwhile")
 )
 
 const (
@@ -80,7 +84,9 @@ func New(cfg *config.Sync, s Store, ch CodeHost, tracker router.Tracker, rep rou
 }
 
 // Lease hands the next queued run to the worker; nil when the queue is empty.
+// It first cancels flagged runs whose worker let the lease run out.
 func (o *Orchestrator) Lease(ctx context.Context, workerID string) (*workerv1.RunAssignment, error) {
+	o.cancelExpired(ctx)
 	run, err := o.store.LeaseNext(ctx, workerID, o.now().Add(o.leaseFor))
 	if err != nil || run == nil {
 		return nil, err
@@ -151,9 +157,46 @@ func (o *Orchestrator) ticketTitle(ctx context.Context, run *router.Run) string 
 	return t.GetTitle()
 }
 
+// ponytail: swept on every lease poll; with no worker polling a hung worker's run stays flagged until one does
+func (o *Orchestrator) cancelExpired(ctx context.Context) {
+	runs, err := o.store.CancelExpired(ctx, o.now())
+	if err != nil {
+		slog.Error("cancel runs with expired lease failed", "error", err)
+		return
+	}
+	// the sweep runs inside a worker's lease poll; its end must not cut the clean-up short
+	finishCtx := context.WithoutCancel(ctx)
+	for _, run := range runs {
+		o.cancellation().Finish(finishCtx, run)
+	}
+}
+
+func (o *Orchestrator) cancellation() router.Cancellation {
+	return router.Cancellation{Cfg: o.cfg, Tracker: o.tracker, Store: o.store, Revoker: o.codeHost, Reporter: o.reporter}
+}
+
+// CheckRun is nil while the worker may go on with the run; ErrCancelRequested
+// when it is to stop, ErrNotLeaseOwner once it lost the run.
+func (o *Orchestrator) CheckRun(ctx context.Context, workerID string, runID uuid.UUID) error {
+	_, err := o.active(ctx, workerID, runID)
+	return err
+}
+
+// active is owned plus the cancel flag.
+func (o *Orchestrator) active(ctx context.Context, workerID string, runID uuid.UUID) (*router.Run, error) {
+	run, err := o.owned(ctx, workerID, runID)
+	if err != nil {
+		return nil, err
+	}
+	if run.CancelRequested {
+		return nil, fmt.Errorf("run %s: %w", runID, ErrCancelRequested)
+	}
+	return run, nil
+}
+
 // RecordEvent stores an agent event after masking secrets.
 func (o *Orchestrator) RecordEvent(ctx context.Context, workerID string, runID uuid.UUID, ev *pluginv1.AgentEvent) error {
-	run, err := o.owned(ctx, workerID, runID)
+	run, err := o.active(ctx, workerID, runID)
 	if err != nil {
 		return err
 	}
@@ -174,7 +217,7 @@ func (o *Orchestrator) RecordEvent(ctx context.Context, workerID string, runID u
 
 // Credentials issues repo credentials for the run's repos.
 func (o *Orchestrator) Credentials(ctx context.Context, workerID string, runID uuid.UUID, write bool) (*pluginv1.RepoCredentials, error) {
-	run, err := o.owned(ctx, workerID, runID)
+	run, err := o.active(ctx, workerID, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,32 +232,10 @@ func (o *Orchestrator) Credentials(ctx context.Context, workerID string, runID u
 	payload := map[string]string{"credential_id": rc.GetCredentialId()}
 	if err := o.store.AppendEvent(ctx, run.Tenant, run.ID, eventCredentialsIssued, payload); err != nil {
 		// Unrecorded credentials could never be revoked: withdraw them now.
-		o.revoke(ctx, run, rc.GetCredentialId())
+		router.Revoke(ctx, o.codeHost, *run, rc.GetCredentialId())
 		return nil, fmt.Errorf("record credentials of run %s: %w", run.ID, err)
 	}
 	return rc, nil
-}
-
-// revokeIssued withdraws every repo credential issued to the finished run;
-// best effort, the credentials expire on their own.
-func (o *Orchestrator) revokeIssued(ctx context.Context, run *router.Run) {
-	ids, err := o.store.IssuedCredentialIDs(ctx, run.ID)
-	if err != nil {
-		slog.Warn("issued credentials of run unknown, not revoked", "run", run.ID, "error", err)
-		return
-	}
-	o.revoke(ctx, run, ids...)
-}
-
-func (o *Orchestrator) revoke(ctx context.Context, run *router.Run, ids ...string) {
-	for _, id := range ids {
-		callCtx, cancel := context.WithTimeout(ctx, router.AdapterCallTimeout)
-		err := o.codeHost.RevokeRepoCredentials(callCtx, run.Tenant, id)
-		cancel()
-		if err != nil {
-			slog.Warn("revoke repo credentials failed", "run", run.ID, "error", err)
-		}
-	}
 }
 
 // owned loads the run and checks the worker holds its lease.
@@ -234,18 +255,47 @@ func (o *Orchestrator) owned(ctx context.Context, workerID string, runID uuid.UU
 
 // Complete finishes a run according to the worker's outcome. Agent text is
 // redacted once here and only the redacted form is stored or forwarded.
+// Credentials are revoked and the follow-up started outside the lock, so slow
+// adapter calls do not hold up other runs' completion.
 func (o *Orchestrator) Complete(ctx context.Context, req *workerv1.CompleteRunRequest) error {
+	run, err := o.transition(ctx, req)
+	if err != nil {
+		return err
+	}
+	if run.State == router.StateCancelled {
+		o.cancellation().Finish(ctx, *run) // a cancelled conversation starts no follow-up
+		return nil
+	}
+	o.noticeLateCancel(ctx, run)
+	if run.State != router.StateWaitingForInput {
+		// ponytail: a waiting run keeps its credentials until it finishes or they expire
+		router.RevokeIssued(ctx, o.store, o.codeHost, *run)
+		if err := o.followUp(ctx, run.ConversationID); err != nil {
+			slog.Error("follow-up after run failed", "run", run.ID, "error", err)
+		}
+	}
+	return nil
+}
+
+// transition moves the run to the state the worker's outcome calls for.
+func (o *Orchestrator) transition(ctx context.Context, req *workerv1.CompleteRunRequest) (*router.Run, error) {
 	o.completeMu.Lock()
 	defer o.completeMu.Unlock()
 	runID, err := uuid.Parse(req.GetRunId())
 	if err != nil {
-		return fmt.Errorf("run id %q: %w", req.GetRunId(), err)
+		return nil, fmt.Errorf("run id %q: %w", req.GetRunId(), err)
 	}
 	run, err := o.owned(ctx, req.GetWorkerId(), runID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	run.SessionID = req.GetSessionId()
+	// A finished run (pushed or answered) wins over a cancel request; a run
+	// that is waiting or failed ends as cancelled.
+	wins := req.GetOutcome() == workerv1.CompleteRunRequest_PUSHED || req.GetOutcome() == workerv1.CompleteRunRequest_ANSWERED
+	if run.CancelRequested && !wins {
+		return o.cancelFlagged(ctx, run.ID)
+	}
 	text := redact.String(req.GetText())
 	switch req.GetOutcome() {
 	case workerv1.CompleteRunRequest_ANSWERED:
@@ -253,31 +303,40 @@ func (o *Orchestrator) Complete(ctx context.Context, req *workerv1.CompleteRunRe
 		if strings.TrimSpace(answer) == "" {
 			answer = textNoAnswer
 		}
-		err = o.finish(ctx, run, router.StateSucceeded, text, milestoneResult, answer)
+		err = o.finish(ctx, run, true, router.StateSucceeded, text, milestoneResult, answer)
 	case workerv1.CompleteRunRequest_PUSHED:
 		if err = validatePushed(run, req); err == nil {
 			err = o.completePushed(ctx, run, req.GetPushedBranches(), text)
 		}
 	case workerv1.CompleteRunRequest_WAITING:
 		if err = o.addQuestion(ctx, run, text); err == nil {
-			err = o.finish(ctx, run, router.StateWaitingForInput, text, milestoneQuestion, text)
+			err = o.finish(ctx, run, false, router.StateWaitingForInput, text, milestoneQuestion, text)
 		}
 	case workerv1.CompleteRunRequest_FAILED:
-		err = o.finish(ctx, run, router.StateFailed, text, milestoneResult, abortedPrefix+text)
+		err = o.finish(ctx, run, false, router.StateFailed, text, milestoneResult, abortedPrefix+text)
 	default:
-		return fmt.Errorf("run %s: %w: %v", runID, ErrInvalidOutcome, req.GetOutcome())
+		return nil, fmt.Errorf("run %s: %w: %v", runID, ErrInvalidOutcome, req.GetOutcome())
+	}
+	if errors.Is(err, errCancelledMeanwhile) {
+		return o.cancelFlagged(ctx, run.ID)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if run.State != router.StateWaitingForInput {
-		// ponytail: a waiting run keeps its credentials until it finishes or they expire
-		o.revokeIssued(ctx, run)
-		if err := o.followUp(ctx, run.ConversationID); err != nil {
-			slog.Error("follow-up after run failed", "run", run.ID, "error", err)
-		}
+	return run, nil
+}
+
+// cancelFlagged ends the flagged run as cancelled; the caller finishes it. Lost
+// against the lease sweep, the run is no longer the worker's.
+func (o *Orchestrator) cancelFlagged(ctx context.Context, runID uuid.UUID) (*router.Run, error) {
+	run, err := o.store.CancelFlagged(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("cancel run %s: %w", runID, err)
 	}
-	return nil
+	if run == nil {
+		return nil, ErrNotLeaseOwner
+	}
+	return run, nil
 }
 
 // addQuestion keeps the agent's question as a history row of its own, so the
@@ -310,8 +369,8 @@ func validatePushed(run *router.Run, req *workerv1.CompleteRunRequest) error {
 func (o *Orchestrator) completePushed(ctx context.Context, run *router.Run, branches map[string]string, text string) error {
 	run.State = router.StatePushing
 	run.Result = text
-	if err := o.store.UpdateRun(ctx, *run); err != nil {
-		return fmt.Errorf("update run %s: %w", run.ID, err)
+	if err := o.update(ctx, run, true); err != nil {
+		return err
 	}
 	o.recordState(ctx, run)
 	urls, err := o.openPullRequests(ctx, run, branches, text)
@@ -321,15 +380,15 @@ func (o *Orchestrator) completePushed(ctx context.Context, run *router.Run, bran
 		if len(urls) > 0 {
 			reason += "\nBereits geöffnet: " + strings.Join(urls, "\n")
 		}
-		return o.finish(ctx, run, router.StateFailed, reason, milestoneResult, abortedPrefix+reason)
+		return o.finish(ctx, run, true, router.StateFailed, reason, milestoneResult, abortedPrefix+reason)
 	}
-	return o.finish(ctx, run, router.StateSucceeded, text, milestoneResult, donePrefix+strings.Join(urls, "\n"))
+	return o.finish(ctx, run, true, router.StateSucceeded, text, milestoneResult, donePrefix+strings.Join(urls, "\n"))
 }
 
 func (o *Orchestrator) openPullRequests(ctx context.Context, run *router.Run, branches map[string]string, text string) ([]string, error) {
 	_, project, _ := o.cfg.Current().ProjectFor(run.Tenant, run.Project)
 	title := run.TicketRef + ": " + o.ticketTitle(ctx, run)
-	body := text + "\n\nRun-ID: `" + run.ID.String() + "`"
+	body := text + router.RunIDSuffix(run.ID)
 	slugs := make([]string, 0, len(branches))
 	for slug := range branches {
 		slugs = append(slugs, slug)
@@ -353,17 +412,48 @@ func (o *Orchestrator) openPullRequests(ctx context.Context, run *router.Run, br
 
 // finish persists the final state, then reports the milestone. A failing
 // milestone is logged only: the state is already durable.
-func (o *Orchestrator) finish(ctx context.Context, run *router.Run, state, result, milestone, text string) error {
+func (o *Orchestrator) finish(ctx context.Context, run *router.Run, wins bool, state, result, milestone, text string) error {
 	run.State = state
 	run.Result = result
-	if err := o.store.UpdateRun(ctx, *run); err != nil {
-		return fmt.Errorf("update run %s: %w", run.ID, err)
+	if err := o.update(ctx, run, wins); err != nil {
+		return err
 	}
 	o.recordState(ctx, run)
 	if err := o.reporter.Milestone(ctx, *run, milestone, text); err != nil {
 		slog.Error("milestone failed", "run", run.ID, "milestone", milestone, "error", err)
 	}
 	return nil
+}
+
+// update writes the worker's outcome. Unless wins, it loses against a cancel
+// request that came first (errCancelledMeanwhile).
+func (o *Orchestrator) update(ctx context.Context, run *router.Run, wins bool) error {
+	if wins {
+		if err := o.store.UpdateRun(ctx, *run); err != nil {
+			return fmt.Errorf("update run %s: %w", run.ID, err)
+		}
+		return nil
+	}
+	ok, err := o.store.UpdateRunUnlessCancelled(ctx, *run)
+	if err != nil {
+		return fmt.Errorf("update run %s: %w", run.ID, err)
+	}
+	if !ok {
+		return errCancelledMeanwhile
+	}
+	return nil
+}
+
+// noticeLateCancel tells the ticket that a cancel request came after the run
+// had already finished.
+func (o *Orchestrator) noticeLateCancel(ctx context.Context, run *router.Run) {
+	fresh, err := o.store.GetRun(ctx, run.ID)
+	if err != nil || fresh == nil || !fresh.CancelRequested {
+		return
+	}
+	if err := o.reporter.Notice(ctx, run.Tenant, run.TicketRef, router.TextCancelTooLate+router.RunIDSuffix(run.ID)); err != nil {
+		slog.Warn("late cancel notice not posted", "run", run.ID, "ticket", run.TicketRef, "err", err)
+	}
 }
 
 func (o *Orchestrator) recordState(ctx context.Context, run *router.Run) {

@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	"github.com/orchivio/orchestrator/internal/config"
 )
 
@@ -38,8 +40,8 @@ func (e *NotConnectedError) Error() string        { return "not connected: " + e
 func (e *NotConnectedError) Is(target error) bool { return target == ErrNotConnected }
 
 // RejectedError is ErrCredentialRejected with the adapter's explanation of a
-// refused permission or invalid input (PermissionDenied, InvalidArgument), which may be shown to the user (e.g. only an
-// organization admin can connect).
+// refused permission or invalid input (PermissionDenied, InvalidArgument),
+// which may be shown to the user (e.g. only an organization admin can connect).
 type RejectedError struct{ Reason string }
 
 func (e *RejectedError) Error() string        { return "rejected: " + e.Reason }
@@ -70,6 +72,14 @@ type Connector interface {
 	Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time) (Completed, error)
 	Disconnect(ctx context.Context, adapter, kind string, data []byte) error
 	CheckAccess(ctx context.Context, adapter, kind string, creds [][]byte, items []string) ([]string, error)
+	// SupportsWebhooks reports the adapter's supports_webhooks capability.
+	SupportsWebhooks(ctx context.Context, adapter, kind string) (bool, error)
+	// HandleWebhook lets the adapter verify and translate a webhook delivery; cred
+	// is the connection's credential, creds all of the tenant's active ones of
+	// kind (as streams get them, e.g. for loop guards). cred, creds and secret
+	// are empty for app-wide webhooks. A bad signature is ErrCredentialRejected.
+	HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string, body []byte,
+		queryToken string) (tracker []*pluginv1.TrackerEvent, codehost []*pluginv1.CodeHostEvent, externalID string, err error)
 }
 
 func (s *Service) connectionsReady() error {
@@ -218,13 +228,27 @@ func (s *Service) FormConnect(ctx context.Context, tenant, adapter string, field
 	var rejected *RejectedError
 	switch {
 	case errors.As(err, &rejected):
-		return Connection{}, false, invalid([]config.FieldError{{Field: "fields", Message: rejected.Reason}})
+		return Connection{}, false, invalid([]config.FieldError{refusedField(form, rejected.Reason)})
 	case errors.Is(err, ErrCredentialRejected): // Unauthenticated: the adapter's text is not shown
 		return Connection{}, false, invalid([]config.FieldError{{Field: "fields", Message: "the adapter rejected the credentials"}})
 	case err != nil:
 		return Connection{}, false, fmt.Errorf("complete form at %s for tenant %s: %w", adapter, tenant, err)
 	}
 	return s.storeCompleted(ctx, tenant, kind, adapter, done)
+}
+
+// refusedFieldPattern matches the adapters' "field <name>: <why>" and
+// "field <name> <why>" refusals.
+var refusedFieldPattern = regexp.MustCompile(`^field ([A-Za-z0-9_]+):? (.+)$`)
+
+// refusedField names the form field an adapter refusal is about, or the
+// generic "fields" when the refusal names none of the form's fields.
+func refusedField(form []FormField, reason string) config.FieldError {
+	if m := refusedFieldPattern.FindStringSubmatch(reason); m != nil &&
+		slices.ContainsFunc(form, func(f FormField) bool { return f.Name == m[1] }) {
+		return config.FieldError{Field: "fields." + m[1], Message: m[2]}
+	}
+	return config.FieldError{Field: "fields", Message: reason}
 }
 
 func checkFormValues(form []FormField, values map[string]string) []config.FieldError {

@@ -329,13 +329,19 @@ func TestUpdateConnectionCredentialIfSkipsRowChangedSinceClaim(t *testing.T) {
 
 	ok, err := s.UpdateConnectionCredentialIf(ctx, saved.ID, claimed.UpdatedAt, admin.SealedCredential{KeyID: "k1", Data: []byte("stale")}, nil, admin.StatusNeedsReauth)
 
-	got, _ := s.ConnectionCredential(ctx, saved.ID)
-	now, _ := s.GetConnection(ctx, a.Slug, saved.ID)
+	got, gerr := s.ConnectionCredential(ctx, saved.ID)
+	now, nerr := s.GetConnection(ctx, a.Slug, saved.ID)
+	if gerr != nil || nerr != nil {
+		t.Fatal(gerr, nerr)
+	}
 	if err != nil || ok || string(got.Data) != "reconnected" || now.Status != admin.StatusActive {
 		t.Fatalf("ok=%v err=%v cred=%q status=%s", ok, err, got.Data, now.Status)
 	}
 	ok, err = s.UpdateConnectionCredentialIf(ctx, saved.ID, now.UpdatedAt, admin.SealedCredential{KeyID: "k1", Data: []byte("fresh")}, nil, admin.StatusActive)
-	got, _ = s.ConnectionCredential(ctx, saved.ID)
+	got, gerr = s.ConnectionCredential(ctx, saved.ID)
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
 	if err != nil || !ok || string(got.Data) != "fresh" {
 		t.Fatalf("current version: ok=%v err=%v cred=%q", ok, err, got.Data)
 	}
@@ -376,5 +382,44 @@ func TestLastTrackerExternalIDIncludesDeleted(t *testing.T) {
 	}
 	if got, err := s.LastTrackerExternalID(ctx, a.Slug); err != nil || got != ws {
 		t.Fatalf("deleted: %q, %v; want %q", got, err, ws)
+	}
+}
+
+func TestConnectionWebhookSecretTouchAndLookup(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	a, ext := newTenant(t, s), uuid.NewString()
+	c, err := s.SaveConnection(ctx, connIn(a.Slug, admin.KindTracker, "linear", ext), cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetConnectionWebhook(ctx, "other", c.ID, &admin.SealedCredential{KeyID: "k1", Data: []byte("hook")}); !errors.Is(err, admin.ErrNotFound) {
+		t.Fatalf("foreign tenant: %v", err)
+	}
+	if err := s.SetConnectionWebhook(ctx, a.Slug, c.ID, &admin.SealedCredential{KeyID: "k1", Data: []byte("hook")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TouchConnectionWebhook(ctx, c.ID, base); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := s.ConnectionWebhookSecret(ctx, c.ID)
+	if err != nil || secret.KeyID != "k1" || string(secret.Data) != "hook" {
+		t.Fatalf("secret = %+v, %v", secret, err)
+	}
+	got, err := s.ConnectionByExternalID(ctx, "linear", ext)
+	if err != nil || got.ID != c.ID || !got.WebhookConfigured || got.WebhookLastReceivedAt == nil || !got.WebhookLastReceivedAt.Equal(base) {
+		t.Fatalf("by external id = %+v, %v", got, err)
+	}
+	if err := s.SetConnectionWebhook(ctx, a.Slug, c.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.ConnectionByID(ctx, c.ID)
+	if err != nil || got.WebhookConfigured || got.WebhookLastReceivedAt != nil {
+		t.Fatalf("after disable = %+v, %v", got, err)
+	}
+	if _, err := s.ConnectionWebhookSecret(ctx, c.ID); !errors.Is(err, admin.ErrNotFound) {
+		t.Fatalf("secret after disable: %v", err)
+	}
+	if _, err := s.ConnectionByID(ctx, uuid.New()); !errors.Is(err, admin.ErrNotFound) {
+		t.Fatalf("unknown id: %v", err)
 	}
 }

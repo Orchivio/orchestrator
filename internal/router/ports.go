@@ -42,7 +42,7 @@ type Input struct {
 	Tenant         string
 	ConversationID uuid.UUID
 	// ActorEmail holds the identity of the actor that matched a role: an e-mail
-	// address or "<system>:<id>". The column keeps its historic name.
+	// address, "<system>:<username>" or "<system>:id:<id>". The column keeps its historic name.
 	ActorEmail string
 	// Actors are all identities of the actor; empty on rows from before they
 	// were stored, see Identities.
@@ -84,9 +84,15 @@ type Run struct {
 	SessionID      string
 	LeaseOwner     string
 	LeaseUntil     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// CancelRequested marks a running or pushing run its worker is to stop;
+	// only Store.CancelRun sets it, UpdateRun leaves it alone.
+	CancelRequested bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
+
+// RunIDSuffix is the line that ties a ticket comment or pull request to its run.
+func RunIDSuffix(id uuid.UUID) string { return "\n\nRun-ID: `" + id.String() + "`" }
 
 // HistoryEntry is one line of the conversation history shown to the agent.
 type HistoryEntry struct {
@@ -114,12 +120,17 @@ type Store interface {
 	ClaimInputs(ctx context.Context, conversationID, runID uuid.UUID) error
 	History(ctx context.Context, conversationID uuid.UUID) ([]HistoryEntry, error)
 	AppendEvent(ctx context.Context, tenant string, runID uuid.UUID, typ string, payload any) error
+	// CancelRun atomically ends a classifying, queued or waiting run (state
+	// cancelled) or flags a running or pushing one; nil, nil when finished or unknown.
+	CancelRun(ctx context.Context, id uuid.UUID) (*Run, error)
+	// IssuedCredentialIDs lists the credential ids of the run's credentials_issued events.
+	IssuedCredentialIDs(ctx context.Context, runID uuid.UUID) ([]string, error)
 }
 
 // Tracker reads tickets from the tenant's tracker adapter.
 type Tracker interface {
 	// AdapterName is the adapter_name the tracker adapter reports; it names the
-	// system in "<system>:<id>" role entries.
+	// system in "<system>:..." role entries.
 	AdapterName(ctx context.Context, tenant string) (string, error)
 	GetTicket(ctx context.Context, tenant, ref string) (*pluginv1.Ticket, error)
 	// SetStatus moves the ticket to the named status; a no-op (nil) when the
@@ -130,8 +141,14 @@ type Tracker interface {
 // CodeHost names the tenant's code host adapter.
 type CodeHost interface {
 	// AdapterName is the adapter_name the code host adapter reports; it names
-	// the system in "<system>:<id>" role entries and the inbound dedup source.
+	// the system in "<system>:..." role entries and the inbound dedup source.
 	AdapterName(ctx context.Context, tenant string) (string, error)
+	Revoker
+}
+
+// Revoker withdraws issued repo credentials.
+type Revoker interface {
+	RevokeRepoCredentials(ctx context.Context, tenant, credentialID string) error
 }
 
 // Reporter writes milestones and notices back to the ticket.

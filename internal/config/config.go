@@ -34,6 +34,10 @@ type Tenant struct {
 	// credentials above came from, index for index.
 	TrackerConnectionID   uuid.UUID
 	CodeHostConnectionIDs []uuid.UUID
+	// TrackerWebhookAt and CodeHostWebhookAt are the last webhook deliveries of
+	// those connections, index for index; zero if none arrived.
+	TrackerWebhookAt  time.Time
+	CodeHostWebhookAt []time.Time
 }
 
 type AdapterRef struct {
@@ -61,29 +65,24 @@ type Project struct {
 	// StatusMap maps run states (see StatusMapStates) to tracker status names;
 	// states without an entry leave the ticket status alone.
 	StatusMap map[string]string
-	// ReviewTrigger is ReviewTriggerMention or ReviewTriggerAny; "" means mention.
+	// ReviewTrigger is TriggerMention or TriggerAny; "" means mention.
 	ReviewTrigger string
-	// CommentTrigger is CommentTriggerMention or CommentTriggerAny; "" means any.
+	// CommentTrigger is TriggerMention or TriggerAny; "" means any.
 	CommentTrigger string
 }
 
-// Values of Project.ReviewTrigger: which merge request comments start a run.
+// Values of Project.ReviewTrigger (which merge request comments start a run)
+// and Project.CommentTrigger (which tracker comments count in a ticket with a
+// conversation).
 const (
-	ReviewTriggerMention = "mention"
-	ReviewTriggerAny     = "any"
-)
-
-// Values of Project.CommentTrigger: which tracker comments count in a ticket
-// with a conversation. Same values as the review trigger.
-const (
-	CommentTriggerMention = ReviewTriggerMention
-	CommentTriggerAny     = ReviewTriggerAny
+	TriggerMention = "mention"
+	TriggerAny     = "any"
 )
 
 // EffectiveCommentTrigger returns CommentTrigger with the default applied.
 func (p Project) EffectiveCommentTrigger() string {
 	if p.CommentTrigger == "" {
-		return CommentTriggerAny
+		return TriggerAny
 	}
 	return p.CommentTrigger
 }
@@ -91,7 +90,7 @@ func (p Project) EffectiveCommentTrigger() string {
 // EffectiveReviewTrigger returns ReviewTrigger with the default applied.
 func (p Project) EffectiveReviewTrigger() string {
 	if p.ReviewTrigger == "" {
-		return ReviewTriggerMention
+		return TriggerMention
 	}
 	return p.ReviewTrigger
 }
@@ -118,7 +117,8 @@ type ClassifierRules struct {
 	DefaultRepo    string            `json:"defaultRepo"`
 }
 
-// Roles lists identities: e-mail addresses or "<system>:<id>" (e.g. "acme:jdoe").
+// Roles lists identities: e-mail addresses, "<system>:<username>" or
+// "<system>:id:<id>" (e.g. "acme:jdoe", "acme:id:12345").
 type Roles struct {
 	Questions []string `json:"questions"`
 	Tasks     []string `json:"tasks"`

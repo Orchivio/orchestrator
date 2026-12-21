@@ -173,22 +173,41 @@ func (s *Store) CreateRun(ctx context.Context, r router.Run) error {
 }
 
 func (s *Store) UpdateRun(ctx context.Context, r router.Run) error {
-	repos, err := jsonArray(r.Repos)
+	p, err := updateRunParams(r)
 	if err != nil {
 		return err
 	}
-	prURLs, err := jsonArray(r.PRURLs)
-	if err != nil {
-		return err
-	}
-	n, err := s.q.UpdateRun(ctx, db.UpdateRunParams{
-		ID: r.ID, State: r.State, Repos: repos, Branch: r.Branch, Prompt: r.Prompt, Result: r.Result,
-		PrUrls: prURLs, Kind: r.Kind, SessionID: r.SessionID, LeaseOwner: r.LeaseOwner, LeaseUntil: r.LeaseUntil,
-		UpdatedAt: r.UpdatedAt})
+	n, err := s.q.UpdateRun(ctx, p)
 	if err == nil && n == 0 {
 		return fmt.Errorf("update run %s: not found", r.ID)
 	}
 	return err
+}
+
+// UpdateRunUnlessCancelled is UpdateRun, except that it writes nothing and
+// reports false when the run has cancel_requested.
+func (s *Store) UpdateRunUnlessCancelled(ctx context.Context, r router.Run) (bool, error) {
+	p, err := updateRunParams(r)
+	if err != nil {
+		return false, err
+	}
+	n, err := s.q.UpdateRunUnlessCancelled(ctx, db.UpdateRunUnlessCancelledParams(p))
+	return n > 0, err
+}
+
+func updateRunParams(r router.Run) (db.UpdateRunParams, error) {
+	repos, err := jsonArray(r.Repos)
+	if err != nil {
+		return db.UpdateRunParams{}, err
+	}
+	prURLs, err := jsonArray(r.PRURLs)
+	if err != nil {
+		return db.UpdateRunParams{}, err
+	}
+	return db.UpdateRunParams{
+		ID: r.ID, State: r.State, Repos: repos, Branch: r.Branch, Prompt: r.Prompt, Result: r.Result,
+		PrUrls: prURLs, Kind: r.Kind, SessionID: r.SessionID, LeaseOwner: r.LeaseOwner, LeaseUntil: r.LeaseUntil,
+		UpdatedAt: r.UpdatedAt}, nil
 }
 
 // LeaseNext hands the oldest queued (or lease-expired running) run to a worker.
@@ -309,7 +328,8 @@ func toRun(r db.Run) (router.Run, error) {
 	return router.Run{ID: r.ID, Tenant: r.TenantID, ConversationID: r.ConversationID, Project: r.Project,
 		ProjectID: deref(r.ProjectID), TicketRef: r.TicketRef, Kind: r.Kind, State: r.State, Repos: repos, Branch: r.Branch,
 		Prompt: r.Prompt, Result: r.Result, PRURLs: prURLs, SessionID: r.SessionID,
-		LeaseOwner: r.LeaseOwner, LeaseUntil: utcPtr(r.LeaseUntil), CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}, nil
+		LeaseOwner: r.LeaseOwner, LeaseUntil: utcPtr(r.LeaseUntil), CancelRequested: r.CancelRequested,
+		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}, nil
 }
 
 func utcPtr(t *time.Time) *time.Time {

@@ -33,6 +33,7 @@ type Capabilities struct {
 	SupportsWebhooks      bool                   `protobuf:"varint,7,opt,name=supports_webhooks,json=supportsWebhooks,proto3" json:"supports_webhooks,omitempty"`
 	ConnectFields         []*ConnectField        `protobuf:"bytes,8,rep,name=connect_fields,json=connectFields,proto3" json:"connect_fields,omitempty"` // empty = OAuth only
 	SupportsReviewEvents  bool                   `protobuf:"varint,9,opt,name=supports_review_events,json=supportsReviewEvents,proto3" json:"supports_review_events,omitempty"`
+	SupportsOauthConnect  bool                   `protobuf:"varint,10,opt,name=supports_oauth_connect,json=supportsOauthConnect,proto3" json:"supports_oauth_connect,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -130,6 +131,97 @@ func (x *Capabilities) GetSupportsReviewEvents() bool {
 	return false
 }
 
+func (x *Capabilities) GetSupportsOauthConnect() bool {
+	if x != nil {
+		return x.SupportsOauthConnect
+	}
+	return false
+}
+
+type HandleWebhookRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Credential    *Credential            `protobuf:"bytes,1,opt,name=credential,proto3" json:"credential,omitempty"`                                                                     // empty for app-wide webhooks
+	Headers       map[string]string      `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // lower-case names
+	Body          []byte                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	QueryToken    string                 `protobuf:"bytes,4,opt,name=query_token,json=queryToken,proto3" json:"query_token,omitempty"` // ?token=... from the URL, if any
+	Secret        string                 `protobuf:"bytes,5,opt,name=secret,proto3" json:"secret,omitempty"`                           // connection's webhook secret (empty for app-wide)
+	Credentials   []*Credential          `protobuf:"bytes,6,rep,name=credentials,proto3" json:"credentials,omitempty"`                 // all of the tenant's active credentials of this kind, as in stream requests (empty for app-wide)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HandleWebhookRequest) Reset() {
+	*x = HandleWebhookRequest{}
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HandleWebhookRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HandleWebhookRequest) ProtoMessage() {}
+
+func (x *HandleWebhookRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HandleWebhookRequest.ProtoReflect.Descriptor instead.
+func (*HandleWebhookRequest) Descriptor() ([]byte, []int) {
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *HandleWebhookRequest) GetCredential() *Credential {
+	if x != nil {
+		return x.Credential
+	}
+	return nil
+}
+
+func (x *HandleWebhookRequest) GetHeaders() map[string]string {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *HandleWebhookRequest) GetBody() []byte {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+func (x *HandleWebhookRequest) GetQueryToken() string {
+	if x != nil {
+		return x.QueryToken
+	}
+	return ""
+}
+
+func (x *HandleWebhookRequest) GetSecret() string {
+	if x != nil {
+		return x.Secret
+	}
+	return ""
+}
+
+func (x *HandleWebhookRequest) GetCredentials() []*Credential {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
+}
+
 type ConnectField struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -142,7 +234,7 @@ type ConnectField struct {
 
 func (x *ConnectField) Reset() {
 	*x = ConnectField{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[1]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -154,7 +246,7 @@ func (x *ConnectField) String() string {
 func (*ConnectField) ProtoMessage() {}
 
 func (x *ConnectField) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[1]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -167,7 +259,7 @@ func (x *ConnectField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectField.ProtoReflect.Descriptor instead.
 func (*ConnectField) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{1}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ConnectField) GetName() string {
@@ -206,7 +298,7 @@ type GetCapabilitiesRequest struct {
 
 func (x *GetCapabilitiesRequest) Reset() {
 	*x = GetCapabilitiesRequest{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[2]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -218,7 +310,7 @@ func (x *GetCapabilitiesRequest) String() string {
 func (*GetCapabilitiesRequest) ProtoMessage() {}
 
 func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[2]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -231,7 +323,7 @@ func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{2}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{3}
 }
 
 type Actor struct {
@@ -246,7 +338,7 @@ type Actor struct {
 
 func (x *Actor) Reset() {
 	*x = Actor{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[3]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -258,7 +350,7 @@ func (x *Actor) String() string {
 func (*Actor) ProtoMessage() {}
 
 func (x *Actor) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[3]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -271,7 +363,7 @@ func (x *Actor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Actor.ProtoReflect.Descriptor instead.
 func (*Actor) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{3}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Actor) GetId() string {
@@ -313,7 +405,7 @@ type Credential struct {
 
 func (x *Credential) Reset() {
 	*x = Credential{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[4]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -325,7 +417,7 @@ func (x *Credential) String() string {
 func (*Credential) ProtoMessage() {}
 
 func (x *Credential) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[4]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -338,7 +430,7 @@ func (x *Credential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Credential.ProtoReflect.Descriptor instead.
 func (*Credential) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{4}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Credential) GetData() []byte {
@@ -366,7 +458,7 @@ type BeginConnectRequest struct {
 
 func (x *BeginConnectRequest) Reset() {
 	*x = BeginConnectRequest{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[5]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -378,7 +470,7 @@ func (x *BeginConnectRequest) String() string {
 func (*BeginConnectRequest) ProtoMessage() {}
 
 func (x *BeginConnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[5]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,7 +483,7 @@ func (x *BeginConnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginConnectRequest.ProtoReflect.Descriptor instead.
 func (*BeginConnectRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{5}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *BeginConnectRequest) GetTenant() string {
@@ -424,7 +516,7 @@ type BeginConnectResponse struct {
 
 func (x *BeginConnectResponse) Reset() {
 	*x = BeginConnectResponse{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[6]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -436,7 +528,7 @@ func (x *BeginConnectResponse) String() string {
 func (*BeginConnectResponse) ProtoMessage() {}
 
 func (x *BeginConnectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[6]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -449,7 +541,7 @@ func (x *BeginConnectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginConnectResponse.ProtoReflect.Descriptor instead.
 func (*BeginConnectResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{6}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *BeginConnectResponse) GetUrl() string {
@@ -470,7 +562,7 @@ type CompleteConnectRequest struct {
 
 func (x *CompleteConnectRequest) Reset() {
 	*x = CompleteConnectRequest{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[7]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +574,7 @@ func (x *CompleteConnectRequest) String() string {
 func (*CompleteConnectRequest) ProtoMessage() {}
 
 func (x *CompleteConnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[7]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +587,7 @@ func (x *CompleteConnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteConnectRequest.ProtoReflect.Descriptor instead.
 func (*CompleteConnectRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{7}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CompleteConnectRequest) GetRedirectUri() string {
@@ -530,7 +622,7 @@ type CompleteConnectResponse struct {
 
 func (x *CompleteConnectResponse) Reset() {
 	*x = CompleteConnectResponse{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[8]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -542,7 +634,7 @@ func (x *CompleteConnectResponse) String() string {
 func (*CompleteConnectResponse) ProtoMessage() {}
 
 func (x *CompleteConnectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[8]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +647,7 @@ func (x *CompleteConnectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteConnectResponse.ProtoReflect.Descriptor instead.
 func (*CompleteConnectResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{8}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CompleteConnectResponse) GetCredential() *Credential {
@@ -588,7 +680,7 @@ type RefreshCredentialRequest struct {
 
 func (x *RefreshCredentialRequest) Reset() {
 	*x = RefreshCredentialRequest{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[9]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -600,7 +692,7 @@ func (x *RefreshCredentialRequest) String() string {
 func (*RefreshCredentialRequest) ProtoMessage() {}
 
 func (x *RefreshCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[9]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -613,7 +705,7 @@ func (x *RefreshCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshCredentialRequest.ProtoReflect.Descriptor instead.
 func (*RefreshCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{9}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RefreshCredentialRequest) GetCredential() *Credential {
@@ -632,7 +724,7 @@ type DisconnectRequest struct {
 
 func (x *DisconnectRequest) Reset() {
 	*x = DisconnectRequest{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[10]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +736,7 @@ func (x *DisconnectRequest) String() string {
 func (*DisconnectRequest) ProtoMessage() {}
 
 func (x *DisconnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[10]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,7 +749,7 @@ func (x *DisconnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectRequest.ProtoReflect.Descriptor instead.
 func (*DisconnectRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{10}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DisconnectRequest) GetCredential() *Credential {
@@ -675,7 +767,7 @@ type DisconnectResponse struct {
 
 func (x *DisconnectResponse) Reset() {
 	*x = DisconnectResponse{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[11]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -687,7 +779,7 @@ func (x *DisconnectResponse) String() string {
 func (*DisconnectResponse) ProtoMessage() {}
 
 func (x *DisconnectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[11]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -700,7 +792,7 @@ func (x *DisconnectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectResponse.ProtoReflect.Descriptor instead.
 func (*DisconnectResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{11}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{12}
 }
 
 type CheckAccessRequest struct {
@@ -713,7 +805,7 @@ type CheckAccessRequest struct {
 
 func (x *CheckAccessRequest) Reset() {
 	*x = CheckAccessRequest{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[12]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -725,7 +817,7 @@ func (x *CheckAccessRequest) String() string {
 func (*CheckAccessRequest) ProtoMessage() {}
 
 func (x *CheckAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[12]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -738,7 +830,7 @@ func (x *CheckAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAccessRequest.ProtoReflect.Descriptor instead.
 func (*CheckAccessRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{12}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CheckAccessRequest) GetCredentials() []*Credential {
@@ -764,7 +856,7 @@ type CheckAccessResponse struct {
 
 func (x *CheckAccessResponse) Reset() {
 	*x = CheckAccessResponse{}
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[13]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -776,7 +868,7 @@ func (x *CheckAccessResponse) String() string {
 func (*CheckAccessResponse) ProtoMessage() {}
 
 func (x *CheckAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[13]
+	mi := &file_orchivio_plugin_v1_common_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -789,7 +881,7 @@ func (x *CheckAccessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAccessResponse.ProtoReflect.Descriptor instead.
 func (*CheckAccessResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{13}
+	return file_orchivio_plugin_v1_common_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CheckAccessResponse) GetDenied() []string {
@@ -803,7 +895,7 @@ var File_orchivio_plugin_v1_common_proto protoreflect.FileDescriptor
 
 const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"\n" +
-	"\x1forchivio/plugin/v1/common.proto\x12\x12orchivio.plugin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd9\x03\n" +
+	"\x1forchivio/plugin/v1/common.proto\x12\x12orchivio.plugin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8f\x04\n" +
 	"\fCapabilities\x12)\n" +
 	"\x10contract_version\x18\x01 \x01(\tR\x0fcontractVersion\x12!\n" +
 	"\fadapter_name\x18\x02 \x01(\tR\vadapterName\x12)\n" +
@@ -813,7 +905,22 @@ const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"\x17supports_session_resume\x18\x06 \x01(\bR\x15supportsSessionResume\x12+\n" +
 	"\x11supports_webhooks\x18\a \x01(\bR\x10supportsWebhooks\x12G\n" +
 	"\x0econnect_fields\x18\b \x03(\v2 .orchivio.plugin.v1.ConnectFieldR\rconnectFields\x124\n" +
-	"\x16supports_review_events\x18\t \x01(\bR\x14supportsReviewEvents\"l\n" +
+	"\x16supports_review_events\x18\t \x01(\bR\x14supportsReviewEvents\x124\n" +
+	"\x16supports_oauth_connect\x18\n" +
+	" \x01(\bR\x14supportsOauthConnect\"\xf2\x02\n" +
+	"\x14HandleWebhookRequest\x12>\n" +
+	"\n" +
+	"credential\x18\x01 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
+	"credential\x12O\n" +
+	"\aheaders\x18\x02 \x03(\v25.orchivio.plugin.v1.HandleWebhookRequest.HeadersEntryR\aheaders\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\fR\x04body\x12\x1f\n" +
+	"\vquery_token\x18\x04 \x01(\tR\n" +
+	"queryToken\x12\x16\n" +
+	"\x06secret\x18\x05 \x01(\tR\x06secret\x12@\n" +
+	"\vcredentials\x18\x06 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\x1a:\n" +
+	"\fHeadersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"l\n" +
 	"\fConnectField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
@@ -880,40 +987,45 @@ func file_orchivio_plugin_v1_common_proto_rawDescGZIP() []byte {
 	return file_orchivio_plugin_v1_common_proto_rawDescData
 }
 
-var file_orchivio_plugin_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_orchivio_plugin_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_orchivio_plugin_v1_common_proto_goTypes = []any{
 	(*Capabilities)(nil),             // 0: orchivio.plugin.v1.Capabilities
-	(*ConnectField)(nil),             // 1: orchivio.plugin.v1.ConnectField
-	(*GetCapabilitiesRequest)(nil),   // 2: orchivio.plugin.v1.GetCapabilitiesRequest
-	(*Actor)(nil),                    // 3: orchivio.plugin.v1.Actor
-	(*Credential)(nil),               // 4: orchivio.plugin.v1.Credential
-	(*BeginConnectRequest)(nil),      // 5: orchivio.plugin.v1.BeginConnectRequest
-	(*BeginConnectResponse)(nil),     // 6: orchivio.plugin.v1.BeginConnectResponse
-	(*CompleteConnectRequest)(nil),   // 7: orchivio.plugin.v1.CompleteConnectRequest
-	(*CompleteConnectResponse)(nil),  // 8: orchivio.plugin.v1.CompleteConnectResponse
-	(*RefreshCredentialRequest)(nil), // 9: orchivio.plugin.v1.RefreshCredentialRequest
-	(*DisconnectRequest)(nil),        // 10: orchivio.plugin.v1.DisconnectRequest
-	(*DisconnectResponse)(nil),       // 11: orchivio.plugin.v1.DisconnectResponse
-	(*CheckAccessRequest)(nil),       // 12: orchivio.plugin.v1.CheckAccessRequest
-	(*CheckAccessResponse)(nil),      // 13: orchivio.plugin.v1.CheckAccessResponse
-	nil,                              // 14: orchivio.plugin.v1.CompleteConnectRequest.QueryEntry
-	nil,                              // 15: orchivio.plugin.v1.CompleteConnectRequest.FieldsEntry
-	(*timestamppb.Timestamp)(nil),    // 16: google.protobuf.Timestamp
+	(*HandleWebhookRequest)(nil),     // 1: orchivio.plugin.v1.HandleWebhookRequest
+	(*ConnectField)(nil),             // 2: orchivio.plugin.v1.ConnectField
+	(*GetCapabilitiesRequest)(nil),   // 3: orchivio.plugin.v1.GetCapabilitiesRequest
+	(*Actor)(nil),                    // 4: orchivio.plugin.v1.Actor
+	(*Credential)(nil),               // 5: orchivio.plugin.v1.Credential
+	(*BeginConnectRequest)(nil),      // 6: orchivio.plugin.v1.BeginConnectRequest
+	(*BeginConnectResponse)(nil),     // 7: orchivio.plugin.v1.BeginConnectResponse
+	(*CompleteConnectRequest)(nil),   // 8: orchivio.plugin.v1.CompleteConnectRequest
+	(*CompleteConnectResponse)(nil),  // 9: orchivio.plugin.v1.CompleteConnectResponse
+	(*RefreshCredentialRequest)(nil), // 10: orchivio.plugin.v1.RefreshCredentialRequest
+	(*DisconnectRequest)(nil),        // 11: orchivio.plugin.v1.DisconnectRequest
+	(*DisconnectResponse)(nil),       // 12: orchivio.plugin.v1.DisconnectResponse
+	(*CheckAccessRequest)(nil),       // 13: orchivio.plugin.v1.CheckAccessRequest
+	(*CheckAccessResponse)(nil),      // 14: orchivio.plugin.v1.CheckAccessResponse
+	nil,                              // 15: orchivio.plugin.v1.HandleWebhookRequest.HeadersEntry
+	nil,                              // 16: orchivio.plugin.v1.CompleteConnectRequest.QueryEntry
+	nil,                              // 17: orchivio.plugin.v1.CompleteConnectRequest.FieldsEntry
+	(*timestamppb.Timestamp)(nil),    // 18: google.protobuf.Timestamp
 }
 var file_orchivio_plugin_v1_common_proto_depIdxs = []int32{
-	1,  // 0: orchivio.plugin.v1.Capabilities.connect_fields:type_name -> orchivio.plugin.v1.ConnectField
-	16, // 1: orchivio.plugin.v1.Credential.refresh_after:type_name -> google.protobuf.Timestamp
-	14, // 2: orchivio.plugin.v1.CompleteConnectRequest.query:type_name -> orchivio.plugin.v1.CompleteConnectRequest.QueryEntry
-	15, // 3: orchivio.plugin.v1.CompleteConnectRequest.fields:type_name -> orchivio.plugin.v1.CompleteConnectRequest.FieldsEntry
-	4,  // 4: orchivio.plugin.v1.CompleteConnectResponse.credential:type_name -> orchivio.plugin.v1.Credential
-	4,  // 5: orchivio.plugin.v1.RefreshCredentialRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	4,  // 6: orchivio.plugin.v1.DisconnectRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	4,  // 7: orchivio.plugin.v1.CheckAccessRequest.credentials:type_name -> orchivio.plugin.v1.Credential
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	2,  // 0: orchivio.plugin.v1.Capabilities.connect_fields:type_name -> orchivio.plugin.v1.ConnectField
+	5,  // 1: orchivio.plugin.v1.HandleWebhookRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	15, // 2: orchivio.plugin.v1.HandleWebhookRequest.headers:type_name -> orchivio.plugin.v1.HandleWebhookRequest.HeadersEntry
+	5,  // 3: orchivio.plugin.v1.HandleWebhookRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	18, // 4: orchivio.plugin.v1.Credential.refresh_after:type_name -> google.protobuf.Timestamp
+	16, // 5: orchivio.plugin.v1.CompleteConnectRequest.query:type_name -> orchivio.plugin.v1.CompleteConnectRequest.QueryEntry
+	17, // 6: orchivio.plugin.v1.CompleteConnectRequest.fields:type_name -> orchivio.plugin.v1.CompleteConnectRequest.FieldsEntry
+	5,  // 7: orchivio.plugin.v1.CompleteConnectResponse.credential:type_name -> orchivio.plugin.v1.Credential
+	5,  // 8: orchivio.plugin.v1.RefreshCredentialRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	5,  // 9: orchivio.plugin.v1.DisconnectRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	5,  // 10: orchivio.plugin.v1.CheckAccessRequest.credentials:type_name -> orchivio.plugin.v1.Credential
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_orchivio_plugin_v1_common_proto_init() }
@@ -927,7 +1039,7 @@ func file_orchivio_plugin_v1_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orchivio_plugin_v1_common_proto_rawDesc), len(file_orchivio_plugin_v1_common_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

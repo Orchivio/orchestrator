@@ -50,7 +50,7 @@ func TestStatusMapAcceptsRunStates(t *testing.T) {
 
 func TestReviewTriggerValues(t *testing.T) {
 	tn, p := validProject()
-	p.ReviewTrigger = ReviewTriggerAny
+	p.ReviewTrigger = TriggerAny
 	if errs := ValidateProject(tn, p); len(errs) != 0 {
 		t.Fatalf("errs = %v", errs)
 	}
@@ -61,16 +61,16 @@ func TestReviewTriggerValues(t *testing.T) {
 }
 
 func TestEffectiveReviewTriggerDefaultsToMention(t *testing.T) {
-	if got := (Project{}).EffectiveReviewTrigger(); got != ReviewTriggerMention {
+	if got := (Project{}).EffectiveReviewTrigger(); got != TriggerMention {
 		t.Fatalf("got %q", got)
 	}
-	if got := (Project{ReviewTrigger: ReviewTriggerAny}).EffectiveReviewTrigger(); got != ReviewTriggerAny {
+	if got := (Project{ReviewTrigger: TriggerAny}).EffectiveReviewTrigger(); got != TriggerAny {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestRoleEntryForms(t *testing.T) {
-	for _, ok := range []string{"a@b.de", "jira:jdoe", "jira:5b10ac8d82e05b22cc7d4ef5"} {
+	for _, ok := range []string{"a@b.de", "jira:jdoe", "jira:id:5b10ac8d82e05b22cc7d4ef5"} {
 		tn, p := validProject()
 		p.Roles = Roles{Questions: []string{ok}, Tasks: []string{ok}}
 		if errs := ValidateProject(tn, p); len(errs) != 0 {
@@ -87,17 +87,24 @@ func TestRoleEntryForms(t *testing.T) {
 	}
 }
 
-func TestCommentTriggerValues(t *testing.T) {
+func TestCommentTriggerAcceptsMention(t *testing.T) {
 	tn, p := validProject()
-	p.CommentTrigger = CommentTriggerMention
+	p.CommentTrigger = TriggerMention
 	if errs := ValidateProject(tn, p); len(errs) != 0 {
 		t.Fatalf("errs = %v", errs)
 	}
+}
+
+func TestCommentTriggerRejectsUnknownValue(t *testing.T) {
+	tn, p := validProject()
 	p.CommentTrigger = "always"
 	if got := fieldsOf(ValidateProject(tn, p)); len(got) != 1 || got[0] != "commentTrigger" {
 		t.Fatalf("fields = %v", got)
 	}
-	if got := (Project{}).EffectiveCommentTrigger(); got != CommentTriggerAny {
+}
+
+func TestEffectiveCommentTriggerDefaultsToAny(t *testing.T) {
+	if got := (Project{}).EffectiveCommentTrigger(); got != TriggerAny {
 		t.Fatalf("default = %q", got)
 	}
 }

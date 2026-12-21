@@ -32,10 +32,21 @@ type connectServer struct {
 	disconnects [][]byte
 	fields      []*pluginv1.ConnectField
 	gotFields   map[string]string
+	gotHook     *pluginv1.HandleWebhookRequest
+	hookErr     error
+	webhooks    bool // supports_webhooks
+}
+
+func (s *connectServer) HandleWebhook(_ context.Context, r *pluginv1.HandleWebhookRequest) (*pluginv1.TrackerWebhookResponse, error) {
+	s.gotHook = r
+	if s.hookErr != nil {
+		return nil, s.hookErr
+	}
+	return &pluginv1.TrackerWebhookResponse{Events: []*pluginv1.TrackerEvent{{ExternalId: s.name}}, ExternalId: "ext-" + s.name}, nil
 }
 
 func (s *connectServer) GetCapabilities(context.Context, *pluginv1.GetCapabilitiesRequest) (*pluginv1.Capabilities, error) {
-	return &pluginv1.Capabilities{ContractVersion: contractVersion, AdapterName: s.name, ConnectFields: s.fields}, nil
+	return &pluginv1.Capabilities{ContractVersion: contractVersion, AdapterName: s.name, ConnectFields: s.fields, SupportsWebhooks: s.webhooks}, nil
 }
 
 func (s *connectServer) BeginConnect(_ context.Context, r *pluginv1.BeginConnectRequest) (*pluginv1.BeginConnectResponse, error) {
@@ -99,6 +110,14 @@ func (c codeHostServer) Disconnect(ctx context.Context, r *pluginv1.DisconnectRe
 
 func (c codeHostServer) CheckAccess(ctx context.Context, r *pluginv1.CheckAccessRequest) (*pluginv1.CheckAccessResponse, error) {
 	return c.s.CheckAccess(ctx, r)
+}
+
+func (c codeHostServer) HandleWebhook(ctx context.Context, r *pluginv1.HandleWebhookRequest) (*pluginv1.CodeHostWebhookResponse, error) {
+	resp, err := c.s.HandleWebhook(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	return &pluginv1.CodeHostWebhookResponse{Events: []*pluginv1.CodeHostEvent{{ExternalId: c.s.name}}, ExternalId: resp.GetExternalId()}, nil
 }
 
 func newTestConnector(t *testing.T) (admin.Connector, *connectServer, *connectServer) {
@@ -208,5 +227,46 @@ func TestConnectorCompleteFormRedactsSecretsAndMapsInvalidArgument(t *testing.T)
 	_, err = c.CompleteForm(t.Context(), "github", admin.KindCodeHost, fields)
 	if err == nil || strings.Contains(err.Error(), "s3cr3t-xyz") || !errors.Is(err, admin.ErrAdapter) {
 		t.Fatal(err)
+	}
+}
+
+func TestConnectorHandleWebhookByKind(t *testing.T) {
+	c, tr, ch := newTestConnector(t)
+	headers := map[string]string{"x-sig": "v"}
+	tracker, codeHost, ext, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), [][]byte{[]byte("cred"), []byte("other")}, "sec", headers, []byte("b"), "qt")
+	if err != nil || len(tracker) != 1 || tracker[0].GetExternalId() != "linear" || codeHost != nil || ext != "ext-linear" {
+		t.Fatal(tracker, codeHost, ext, err)
+	}
+	if r := tr.gotHook; string(r.GetCredential().GetData()) != "cred" || r.GetSecret() != "sec" || r.GetHeaders()["x-sig"] != "v" ||
+		string(r.GetBody()) != "b" || r.GetQueryToken() != "qt" || len(r.GetCredentials()) != 2 || string(r.GetCredentials()[1].GetData()) != "other" {
+		t.Fatalf("request = %v", r)
+	}
+	tracker, codeHost, ext, err = c.HandleWebhook(t.Context(), "github", admin.KindCodeHost, nil, nil, "", nil, nil, "")
+	if err != nil || tracker != nil || len(codeHost) != 1 || ext != "ext-github" || ch.gotHook.GetCredential() != nil || ch.gotHook.GetCredentials() != nil {
+		t.Fatal(tracker, codeHost, ext, err, ch.gotHook)
+	}
+}
+
+func TestConnectorHandleWebhookMapsSignatureErrorAndRedactsSecret(t *testing.T) {
+	c, tr, _ := newTestConnector(t)
+	tr.hookErr = status.Error(codes.Unauthenticated, "signature does not match s3cr3t-hook")
+	_, _, _, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), nil, "s3cr3t-hook", nil, nil, "")
+	var re *admin.RejectedError
+	if !errors.Is(err, admin.ErrCredentialRejected) || errors.As(err, &re) || strings.Contains(err.Error(), "s3cr3t-hook") {
+		t.Fatal(err)
+	}
+}
+
+func TestConnectorSupportsWebhooksReadsCapability(t *testing.T) {
+	c, tr, _ := newTestConnector(t)
+	tr.webhooks = true
+
+	linear, err := c.SupportsWebhooks(t.Context(), "linear", admin.KindTracker)
+	if err != nil || !linear {
+		t.Fatal(linear, err)
+	}
+	github, err := c.SupportsWebhooks(t.Context(), "github", admin.KindCodeHost)
+	if err != nil || github {
+		t.Fatal(github, err)
 	}
 }

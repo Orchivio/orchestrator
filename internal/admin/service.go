@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/orchivio/orchestrator/internal/config"
+	"github.com/orchivio/orchestrator/internal/router"
 	"github.com/orchivio/orchestrator/internal/secretbox"
 )
 
@@ -32,6 +33,7 @@ type Service struct {
 	newID     func() uuid.UUID
 	log       *slog.Logger
 	onChange  func(context.Context) error
+	cancelRun func(ctx context.Context, run *router.Run, by string) error
 
 	refreshTimeout, checkTimeout time.Duration // per adapter call
 }
@@ -47,6 +49,12 @@ func NewService(st Store, adapters map[string]string, box *secretbox.Box, conn C
 // OnChange registers a hook run after every successful write. Its error is
 // logged, never returned. Call before serving requests; not concurrency-safe.
 func (s *Service) OnChange(f func(context.Context) error) { s.onChange = f }
+
+// OnCancelRun registers the function that cancels a run (the router's Cancel).
+// Call before serving requests; not concurrency-safe.
+func (s *Service) OnCancelRun(f func(ctx context.Context, run *router.Run, by string) error) {
+	s.cancelRun = f
+}
 
 func (s *Service) changed(ctx context.Context) {
 	if s.onChange == nil {

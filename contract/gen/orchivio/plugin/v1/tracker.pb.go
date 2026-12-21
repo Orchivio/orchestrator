@@ -27,6 +27,7 @@ const (
 	TrackerEvent_KIND_UNSPECIFIED TrackerEvent_Kind = 0
 	TrackerEvent_ASSIGNED         TrackerEvent_Kind = 1
 	TrackerEvent_COMMENTED        TrackerEvent_Kind = 2
+	TrackerEvent_UNASSIGNED       TrackerEvent_Kind = 3
 )
 
 // Enum value maps for TrackerEvent_Kind.
@@ -35,11 +36,13 @@ var (
 		0: "KIND_UNSPECIFIED",
 		1: "ASSIGNED",
 		2: "COMMENTED",
+		3: "UNASSIGNED",
 	}
 	TrackerEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
 		"ASSIGNED":         1,
 		"COMMENTED":        2,
+		"UNASSIGNED":       3,
 	}
 )
 
@@ -67,15 +70,16 @@ func (x TrackerEvent_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TrackerEvent_Kind.Descriptor instead.
 func (TrackerEvent_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{1, 0}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{2, 0}
 }
 
 type StreamEventsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProjectKeys   []string               `protobuf:"bytes,1,rep,name=project_keys,json=projectKeys,proto3" json:"project_keys,omitempty"` // tracker keys (Linear team keys) to watch; empty = invalid
-	Credential    *Credential            `protobuf:"bytes,2,opt,name=credential,proto3" json:"credential,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	ProjectKeys         []string               `protobuf:"bytes,1,rep,name=project_keys,json=projectKeys,proto3" json:"project_keys,omitempty"` // tracker keys (Linear team keys) to watch; empty = invalid
+	Credential          *Credential            `protobuf:"bytes,2,opt,name=credential,proto3" json:"credential,omitempty"`
+	PollIntervalSeconds uint32                 `protobuf:"varint,3,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"` // 0 = adapter default
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *StreamEventsRequest) Reset() {
@@ -122,6 +126,65 @@ func (x *StreamEventsRequest) GetCredential() *Credential {
 	return nil
 }
 
+func (x *StreamEventsRequest) GetPollIntervalSeconds() uint32 {
+	if x != nil {
+		return x.PollIntervalSeconds
+	}
+	return 0
+}
+
+type TrackerWebhookResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Events        []*TrackerEvent        `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	ExternalId    string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrackerWebhookResponse) Reset() {
+	*x = TrackerWebhookResponse{}
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrackerWebhookResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrackerWebhookResponse) ProtoMessage() {}
+
+func (x *TrackerWebhookResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrackerWebhookResponse.ProtoReflect.Descriptor instead.
+func (*TrackerWebhookResponse) Descriptor() ([]byte, []int) {
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *TrackerWebhookResponse) GetEvents() []*TrackerEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *TrackerWebhookResponse) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
 type TrackerEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ExternalId    string                 `protobuf:"bytes,1,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"` // dedup key, stable across polls
@@ -137,7 +200,7 @@ type TrackerEvent struct {
 
 func (x *TrackerEvent) Reset() {
 	*x = TrackerEvent{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[1]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -149,7 +212,7 @@ func (x *TrackerEvent) String() string {
 func (*TrackerEvent) ProtoMessage() {}
 
 func (x *TrackerEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[1]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -162,7 +225,7 @@ func (x *TrackerEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrackerEvent.ProtoReflect.Descriptor instead.
 func (*TrackerEvent) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{1}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *TrackerEvent) GetExternalId() string {
@@ -224,7 +287,7 @@ type GetTicketRequest struct {
 
 func (x *GetTicketRequest) Reset() {
 	*x = GetTicketRequest{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[2]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -236,7 +299,7 @@ func (x *GetTicketRequest) String() string {
 func (*GetTicketRequest) ProtoMessage() {}
 
 func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[2]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -249,7 +312,7 @@ func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTicketRequest.ProtoReflect.Descriptor instead.
 func (*GetTicketRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{2}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetTicketRequest) GetTicketRef() string {
@@ -280,7 +343,7 @@ type Ticket struct {
 
 func (x *Ticket) Reset() {
 	*x = Ticket{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[3]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -292,7 +355,7 @@ func (x *Ticket) String() string {
 func (*Ticket) ProtoMessage() {}
 
 func (x *Ticket) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[3]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -305,7 +368,7 @@ func (x *Ticket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ticket.ProtoReflect.Descriptor instead.
 func (*Ticket) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{3}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Ticket) GetTicketRef() string {
@@ -361,7 +424,7 @@ type PostCommentRequest struct {
 
 func (x *PostCommentRequest) Reset() {
 	*x = PostCommentRequest{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[4]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -373,7 +436,7 @@ func (x *PostCommentRequest) String() string {
 func (*PostCommentRequest) ProtoMessage() {}
 
 func (x *PostCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[4]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -386,7 +449,7 @@ func (x *PostCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostCommentRequest.ProtoReflect.Descriptor instead.
 func (*PostCommentRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{4}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PostCommentRequest) GetTicketRef() string {
@@ -419,7 +482,7 @@ type PostCommentResponse struct {
 
 func (x *PostCommentResponse) Reset() {
 	*x = PostCommentResponse{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[5]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -431,7 +494,7 @@ func (x *PostCommentResponse) String() string {
 func (*PostCommentResponse) ProtoMessage() {}
 
 func (x *PostCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[5]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -444,7 +507,7 @@ func (x *PostCommentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostCommentResponse.ProtoReflect.Descriptor instead.
 func (*PostCommentResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{5}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PostCommentResponse) GetCommentId() string {
@@ -465,7 +528,7 @@ type SetStatusRequest struct {
 
 func (x *SetStatusRequest) Reset() {
 	*x = SetStatusRequest{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[6]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -477,7 +540,7 @@ func (x *SetStatusRequest) String() string {
 func (*SetStatusRequest) ProtoMessage() {}
 
 func (x *SetStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[6]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -490,7 +553,7 @@ func (x *SetStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetStatusRequest.ProtoReflect.Descriptor instead.
 func (*SetStatusRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{6}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SetStatusRequest) GetTicketRef() string {
@@ -523,7 +586,7 @@ type SetStatusResponse struct {
 
 func (x *SetStatusResponse) Reset() {
 	*x = SetStatusResponse{}
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[7]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -535,7 +598,7 @@ func (x *SetStatusResponse) String() string {
 func (*SetStatusResponse) ProtoMessage() {}
 
 func (x *SetStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[7]
+	mi := &file_orchivio_plugin_v1_tracker_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -548,7 +611,7 @@ func (x *SetStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetStatusResponse.ProtoReflect.Descriptor instead.
 func (*SetStatusResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{7}
+	return file_orchivio_plugin_v1_tracker_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SetStatusResponse) GetChanged() bool {
@@ -562,12 +625,17 @@ var File_orchivio_plugin_v1_tracker_proto protoreflect.FileDescriptor
 
 const file_orchivio_plugin_v1_tracker_proto_rawDesc = "" +
 	"\n" +
-	" orchivio/plugin/v1/tracker.proto\x12\x12orchivio.plugin.v1\x1a\x1forchivio/plugin/v1/common.proto\"x\n" +
+	" orchivio/plugin/v1/tracker.proto\x12\x12orchivio.plugin.v1\x1a\x1forchivio/plugin/v1/common.proto\"\xac\x01\n" +
 	"\x13StreamEventsRequest\x12!\n" +
 	"\fproject_keys\x18\x01 \x03(\tR\vprojectKeys\x12>\n" +
 	"\n" +
 	"credential\x18\x02 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
-	"credential\"\xcd\x02\n" +
+	"credential\x122\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"s\n" +
+	"\x16TrackerWebhookResponse\x128\n" +
+	"\x06events\x18\x01 \x03(\v2 .orchivio.plugin.v1.TrackerEventR\x06events\x12\x1f\n" +
+	"\vexternal_id\x18\x02 \x01(\tR\n" +
+	"externalId\"\xdd\x02\n" +
 	"\fTrackerEvent\x12\x1f\n" +
 	"\vexternal_id\x18\x01 \x01(\tR\n" +
 	"externalId\x129\n" +
@@ -578,11 +646,13 @@ const file_orchivio_plugin_v1_tracker_proto_rawDesc = "" +
 	"projectKey\x12/\n" +
 	"\x05actor\x18\x05 \x01(\v2\x19.orchivio.plugin.v1.ActorR\x05actor\x12\x12\n" +
 	"\x04body\x18\x06 \x01(\tR\x04body\x12!\n" +
-	"\fmentions_bot\x18\a \x01(\bR\vmentionsBot\"9\n" +
+	"\fmentions_bot\x18\a \x01(\bR\vmentionsBot\"I\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bASSIGNED\x10\x01\x12\r\n" +
-	"\tCOMMENTED\x10\x02\"q\n" +
+	"\tCOMMENTED\x10\x02\x12\x0e\n" +
+	"\n" +
+	"UNASSIGNED\x10\x03\"q\n" +
 	"\x10GetTicketRequest\x12\x1d\n" +
 	"\n" +
 	"ticket_ref\x18\x01 \x01(\tR\tticketRef\x12>\n" +
@@ -618,9 +688,10 @@ const file_orchivio_plugin_v1_tracker_proto_rawDesc = "" +
 	"credential\x18\x03 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
 	"credential\"-\n" +
 	"\x11SetStatusResponse\x12\x18\n" +
-	"\achanged\x18\x01 \x01(\bR\achanged2\xc6\a\n" +
+	"\achanged\x18\x01 \x01(\bR\achanged2\xad\b\n" +
 	"\x0eTrackerAdapter\x12_\n" +
-	"\x0fGetCapabilities\x12*.orchivio.plugin.v1.GetCapabilitiesRequest\x1a .orchivio.plugin.v1.Capabilities\x12[\n" +
+	"\x0fGetCapabilities\x12*.orchivio.plugin.v1.GetCapabilitiesRequest\x1a .orchivio.plugin.v1.Capabilities\x12e\n" +
+	"\rHandleWebhook\x12(.orchivio.plugin.v1.HandleWebhookRequest\x1a*.orchivio.plugin.v1.TrackerWebhookResponse\x12[\n" +
 	"\fStreamEvents\x12'.orchivio.plugin.v1.StreamEventsRequest\x1a .orchivio.plugin.v1.TrackerEvent0\x01\x12M\n" +
 	"\tGetTicket\x12$.orchivio.plugin.v1.GetTicketRequest\x1a\x1a.orchivio.plugin.v1.Ticket\x12^\n" +
 	"\vPostComment\x12&.orchivio.plugin.v1.PostCommentRequest\x1a'.orchivio.plugin.v1.PostCommentResponse\x12X\n" +
@@ -645,65 +716,70 @@ func file_orchivio_plugin_v1_tracker_proto_rawDescGZIP() []byte {
 }
 
 var file_orchivio_plugin_v1_tracker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_orchivio_plugin_v1_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_orchivio_plugin_v1_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_orchivio_plugin_v1_tracker_proto_goTypes = []any{
 	(TrackerEvent_Kind)(0),           // 0: orchivio.plugin.v1.TrackerEvent.Kind
 	(*StreamEventsRequest)(nil),      // 1: orchivio.plugin.v1.StreamEventsRequest
-	(*TrackerEvent)(nil),             // 2: orchivio.plugin.v1.TrackerEvent
-	(*GetTicketRequest)(nil),         // 3: orchivio.plugin.v1.GetTicketRequest
-	(*Ticket)(nil),                   // 4: orchivio.plugin.v1.Ticket
-	(*PostCommentRequest)(nil),       // 5: orchivio.plugin.v1.PostCommentRequest
-	(*PostCommentResponse)(nil),      // 6: orchivio.plugin.v1.PostCommentResponse
-	(*SetStatusRequest)(nil),         // 7: orchivio.plugin.v1.SetStatusRequest
-	(*SetStatusResponse)(nil),        // 8: orchivio.plugin.v1.SetStatusResponse
-	nil,                              // 9: orchivio.plugin.v1.Ticket.FieldsEntry
-	(*Credential)(nil),               // 10: orchivio.plugin.v1.Credential
-	(*Actor)(nil),                    // 11: orchivio.plugin.v1.Actor
-	(*GetCapabilitiesRequest)(nil),   // 12: orchivio.plugin.v1.GetCapabilitiesRequest
-	(*BeginConnectRequest)(nil),      // 13: orchivio.plugin.v1.BeginConnectRequest
-	(*CompleteConnectRequest)(nil),   // 14: orchivio.plugin.v1.CompleteConnectRequest
-	(*RefreshCredentialRequest)(nil), // 15: orchivio.plugin.v1.RefreshCredentialRequest
-	(*DisconnectRequest)(nil),        // 16: orchivio.plugin.v1.DisconnectRequest
-	(*CheckAccessRequest)(nil),       // 17: orchivio.plugin.v1.CheckAccessRequest
-	(*Capabilities)(nil),             // 18: orchivio.plugin.v1.Capabilities
-	(*BeginConnectResponse)(nil),     // 19: orchivio.plugin.v1.BeginConnectResponse
-	(*CompleteConnectResponse)(nil),  // 20: orchivio.plugin.v1.CompleteConnectResponse
-	(*DisconnectResponse)(nil),       // 21: orchivio.plugin.v1.DisconnectResponse
-	(*CheckAccessResponse)(nil),      // 22: orchivio.plugin.v1.CheckAccessResponse
+	(*TrackerWebhookResponse)(nil),   // 2: orchivio.plugin.v1.TrackerWebhookResponse
+	(*TrackerEvent)(nil),             // 3: orchivio.plugin.v1.TrackerEvent
+	(*GetTicketRequest)(nil),         // 4: orchivio.plugin.v1.GetTicketRequest
+	(*Ticket)(nil),                   // 5: orchivio.plugin.v1.Ticket
+	(*PostCommentRequest)(nil),       // 6: orchivio.plugin.v1.PostCommentRequest
+	(*PostCommentResponse)(nil),      // 7: orchivio.plugin.v1.PostCommentResponse
+	(*SetStatusRequest)(nil),         // 8: orchivio.plugin.v1.SetStatusRequest
+	(*SetStatusResponse)(nil),        // 9: orchivio.plugin.v1.SetStatusResponse
+	nil,                              // 10: orchivio.plugin.v1.Ticket.FieldsEntry
+	(*Credential)(nil),               // 11: orchivio.plugin.v1.Credential
+	(*Actor)(nil),                    // 12: orchivio.plugin.v1.Actor
+	(*GetCapabilitiesRequest)(nil),   // 13: orchivio.plugin.v1.GetCapabilitiesRequest
+	(*HandleWebhookRequest)(nil),     // 14: orchivio.plugin.v1.HandleWebhookRequest
+	(*BeginConnectRequest)(nil),      // 15: orchivio.plugin.v1.BeginConnectRequest
+	(*CompleteConnectRequest)(nil),   // 16: orchivio.plugin.v1.CompleteConnectRequest
+	(*RefreshCredentialRequest)(nil), // 17: orchivio.plugin.v1.RefreshCredentialRequest
+	(*DisconnectRequest)(nil),        // 18: orchivio.plugin.v1.DisconnectRequest
+	(*CheckAccessRequest)(nil),       // 19: orchivio.plugin.v1.CheckAccessRequest
+	(*Capabilities)(nil),             // 20: orchivio.plugin.v1.Capabilities
+	(*BeginConnectResponse)(nil),     // 21: orchivio.plugin.v1.BeginConnectResponse
+	(*CompleteConnectResponse)(nil),  // 22: orchivio.plugin.v1.CompleteConnectResponse
+	(*DisconnectResponse)(nil),       // 23: orchivio.plugin.v1.DisconnectResponse
+	(*CheckAccessResponse)(nil),      // 24: orchivio.plugin.v1.CheckAccessResponse
 }
 var file_orchivio_plugin_v1_tracker_proto_depIdxs = []int32{
-	10, // 0: orchivio.plugin.v1.StreamEventsRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	0,  // 1: orchivio.plugin.v1.TrackerEvent.kind:type_name -> orchivio.plugin.v1.TrackerEvent.Kind
-	11, // 2: orchivio.plugin.v1.TrackerEvent.actor:type_name -> orchivio.plugin.v1.Actor
-	10, // 3: orchivio.plugin.v1.GetTicketRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	9,  // 4: orchivio.plugin.v1.Ticket.fields:type_name -> orchivio.plugin.v1.Ticket.FieldsEntry
-	10, // 5: orchivio.plugin.v1.PostCommentRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	10, // 6: orchivio.plugin.v1.SetStatusRequest.credential:type_name -> orchivio.plugin.v1.Credential
-	12, // 7: orchivio.plugin.v1.TrackerAdapter.GetCapabilities:input_type -> orchivio.plugin.v1.GetCapabilitiesRequest
-	1,  // 8: orchivio.plugin.v1.TrackerAdapter.StreamEvents:input_type -> orchivio.plugin.v1.StreamEventsRequest
-	3,  // 9: orchivio.plugin.v1.TrackerAdapter.GetTicket:input_type -> orchivio.plugin.v1.GetTicketRequest
-	5,  // 10: orchivio.plugin.v1.TrackerAdapter.PostComment:input_type -> orchivio.plugin.v1.PostCommentRequest
-	7,  // 11: orchivio.plugin.v1.TrackerAdapter.SetStatus:input_type -> orchivio.plugin.v1.SetStatusRequest
-	13, // 12: orchivio.plugin.v1.TrackerAdapter.BeginConnect:input_type -> orchivio.plugin.v1.BeginConnectRequest
-	14, // 13: orchivio.plugin.v1.TrackerAdapter.CompleteConnect:input_type -> orchivio.plugin.v1.CompleteConnectRequest
-	15, // 14: orchivio.plugin.v1.TrackerAdapter.RefreshCredential:input_type -> orchivio.plugin.v1.RefreshCredentialRequest
-	16, // 15: orchivio.plugin.v1.TrackerAdapter.Disconnect:input_type -> orchivio.plugin.v1.DisconnectRequest
-	17, // 16: orchivio.plugin.v1.TrackerAdapter.CheckAccess:input_type -> orchivio.plugin.v1.CheckAccessRequest
-	18, // 17: orchivio.plugin.v1.TrackerAdapter.GetCapabilities:output_type -> orchivio.plugin.v1.Capabilities
-	2,  // 18: orchivio.plugin.v1.TrackerAdapter.StreamEvents:output_type -> orchivio.plugin.v1.TrackerEvent
-	4,  // 19: orchivio.plugin.v1.TrackerAdapter.GetTicket:output_type -> orchivio.plugin.v1.Ticket
-	6,  // 20: orchivio.plugin.v1.TrackerAdapter.PostComment:output_type -> orchivio.plugin.v1.PostCommentResponse
-	8,  // 21: orchivio.plugin.v1.TrackerAdapter.SetStatus:output_type -> orchivio.plugin.v1.SetStatusResponse
-	19, // 22: orchivio.plugin.v1.TrackerAdapter.BeginConnect:output_type -> orchivio.plugin.v1.BeginConnectResponse
-	20, // 23: orchivio.plugin.v1.TrackerAdapter.CompleteConnect:output_type -> orchivio.plugin.v1.CompleteConnectResponse
-	10, // 24: orchivio.plugin.v1.TrackerAdapter.RefreshCredential:output_type -> orchivio.plugin.v1.Credential
-	21, // 25: orchivio.plugin.v1.TrackerAdapter.Disconnect:output_type -> orchivio.plugin.v1.DisconnectResponse
-	22, // 26: orchivio.plugin.v1.TrackerAdapter.CheckAccess:output_type -> orchivio.plugin.v1.CheckAccessResponse
-	17, // [17:27] is the sub-list for method output_type
-	7,  // [7:17] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	11, // 0: orchivio.plugin.v1.StreamEventsRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	3,  // 1: orchivio.plugin.v1.TrackerWebhookResponse.events:type_name -> orchivio.plugin.v1.TrackerEvent
+	0,  // 2: orchivio.plugin.v1.TrackerEvent.kind:type_name -> orchivio.plugin.v1.TrackerEvent.Kind
+	12, // 3: orchivio.plugin.v1.TrackerEvent.actor:type_name -> orchivio.plugin.v1.Actor
+	11, // 4: orchivio.plugin.v1.GetTicketRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	10, // 5: orchivio.plugin.v1.Ticket.fields:type_name -> orchivio.plugin.v1.Ticket.FieldsEntry
+	11, // 6: orchivio.plugin.v1.PostCommentRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	11, // 7: orchivio.plugin.v1.SetStatusRequest.credential:type_name -> orchivio.plugin.v1.Credential
+	13, // 8: orchivio.plugin.v1.TrackerAdapter.GetCapabilities:input_type -> orchivio.plugin.v1.GetCapabilitiesRequest
+	14, // 9: orchivio.plugin.v1.TrackerAdapter.HandleWebhook:input_type -> orchivio.plugin.v1.HandleWebhookRequest
+	1,  // 10: orchivio.plugin.v1.TrackerAdapter.StreamEvents:input_type -> orchivio.plugin.v1.StreamEventsRequest
+	4,  // 11: orchivio.plugin.v1.TrackerAdapter.GetTicket:input_type -> orchivio.plugin.v1.GetTicketRequest
+	6,  // 12: orchivio.plugin.v1.TrackerAdapter.PostComment:input_type -> orchivio.plugin.v1.PostCommentRequest
+	8,  // 13: orchivio.plugin.v1.TrackerAdapter.SetStatus:input_type -> orchivio.plugin.v1.SetStatusRequest
+	15, // 14: orchivio.plugin.v1.TrackerAdapter.BeginConnect:input_type -> orchivio.plugin.v1.BeginConnectRequest
+	16, // 15: orchivio.plugin.v1.TrackerAdapter.CompleteConnect:input_type -> orchivio.plugin.v1.CompleteConnectRequest
+	17, // 16: orchivio.plugin.v1.TrackerAdapter.RefreshCredential:input_type -> orchivio.plugin.v1.RefreshCredentialRequest
+	18, // 17: orchivio.plugin.v1.TrackerAdapter.Disconnect:input_type -> orchivio.plugin.v1.DisconnectRequest
+	19, // 18: orchivio.plugin.v1.TrackerAdapter.CheckAccess:input_type -> orchivio.plugin.v1.CheckAccessRequest
+	20, // 19: orchivio.plugin.v1.TrackerAdapter.GetCapabilities:output_type -> orchivio.plugin.v1.Capabilities
+	2,  // 20: orchivio.plugin.v1.TrackerAdapter.HandleWebhook:output_type -> orchivio.plugin.v1.TrackerWebhookResponse
+	3,  // 21: orchivio.plugin.v1.TrackerAdapter.StreamEvents:output_type -> orchivio.plugin.v1.TrackerEvent
+	5,  // 22: orchivio.plugin.v1.TrackerAdapter.GetTicket:output_type -> orchivio.plugin.v1.Ticket
+	7,  // 23: orchivio.plugin.v1.TrackerAdapter.PostComment:output_type -> orchivio.plugin.v1.PostCommentResponse
+	9,  // 24: orchivio.plugin.v1.TrackerAdapter.SetStatus:output_type -> orchivio.plugin.v1.SetStatusResponse
+	21, // 25: orchivio.plugin.v1.TrackerAdapter.BeginConnect:output_type -> orchivio.plugin.v1.BeginConnectResponse
+	22, // 26: orchivio.plugin.v1.TrackerAdapter.CompleteConnect:output_type -> orchivio.plugin.v1.CompleteConnectResponse
+	11, // 27: orchivio.plugin.v1.TrackerAdapter.RefreshCredential:output_type -> orchivio.plugin.v1.Credential
+	23, // 28: orchivio.plugin.v1.TrackerAdapter.Disconnect:output_type -> orchivio.plugin.v1.DisconnectResponse
+	24, // 29: orchivio.plugin.v1.TrackerAdapter.CheckAccess:output_type -> orchivio.plugin.v1.CheckAccessResponse
+	19, // [19:30] is the sub-list for method output_type
+	8,  // [8:19] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_orchivio_plugin_v1_tracker_proto_init() }
@@ -718,7 +794,7 @@ func file_orchivio_plugin_v1_tracker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orchivio_plugin_v1_tracker_proto_rawDesc), len(file_orchivio_plugin_v1_tracker_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

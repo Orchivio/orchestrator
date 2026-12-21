@@ -58,12 +58,38 @@ UPDATE runs SET state = $2, repos = $3, branch = $4, prompt = $5, result = $6, p
                 session_id = $8, lease_owner = $9, lease_until = $10, updated_at = $11, kind = $12
 WHERE id = $1;
 
+-- name: UpdateRunUnlessCancelled :execrows
+-- The worker's outcome loses against a cancel request that arrived meanwhile.
+UPDATE runs SET state = $2, repos = $3, branch = $4, prompt = $5, result = $6, pr_urls = $7,
+                session_id = $8, lease_owner = $9, lease_until = $10, updated_at = $11, kind = $12
+WHERE id = $1 AND NOT cancel_requested;
+
 -- name: LeaseNext :one
 -- ponytail: FIFO ohne Fairness, faire Verteilung pro Mandant in ORC-39
 UPDATE runs SET state='running', lease_owner=$1, lease_until=$2, updated_at=$3
 WHERE id = (SELECT id FROM runs
-            WHERE state='queued' OR (state='running' AND lease_until < $3)
+            WHERE state='queued' OR (state='running' AND lease_until < $3 AND NOT cancel_requested)
             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
+RETURNING *;
+
+-- name: CancelRun :one
+-- running only gets the flag (the worker stops it); other active states end now.
+-- pushing is past the point of no return: the finished run wins.
+-- SET expressions see the old row, so cancel_requested is computed from the old state.
+UPDATE runs SET state = CASE WHEN state = 'running' THEN state ELSE 'cancelled' END,
+                cancel_requested = state = 'running', updated_at = $2
+WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running')
+RETURNING *;
+
+-- name: CancelFlagged :one
+-- Only one caller (worker completion or lease sweep) wins and finishes the run.
+UPDATE runs SET state = 'cancelled', updated_at = $2
+WHERE id = $1 AND cancel_requested AND state IN ('running', 'pushing')
+RETURNING *;
+
+-- name: CancelExpired :many
+UPDATE runs SET state = 'cancelled', updated_at = $1
+WHERE state = 'running' AND cancel_requested AND lease_until < $1
 RETURNING *;
 
 -- name: AppendEvent :exec
@@ -213,6 +239,24 @@ WHERE id IN (
     WHERE c.deleted_at IS NULL AND c.status = 'active' AND c.refresh_after <= sqlc.arg(now)::timestamptz
     ORDER BY c.refresh_after FOR UPDATE SKIP LOCKED)
 RETURNING *;
+
+-- name: GetConnectionByID :one
+SELECT * FROM connections WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetConnectionByExternalID :one
+SELECT * FROM connections WHERE adapter = $1 AND external_id = $2 AND deleted_at IS NULL;
+
+-- A NULL secret (key id empty) disables the webhook; any change forgets the last receipt.
+-- name: SetConnectionWebhook :execrows
+UPDATE connections SET webhook_key_id = $3, webhook_secret = $4, webhook_last_received_at = NULL
+WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- name: GetConnectionWebhookSecret :one
+SELECT webhook_key_id AS key_id, webhook_secret::bytea AS secret FROM connections
+WHERE id = $1 AND deleted_at IS NULL AND webhook_secret IS NOT NULL;
+
+-- name: TouchConnectionWebhook :exec
+UPDATE connections SET webhook_last_received_at = $2 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: CreateOAuthState :exec
 INSERT INTO oauth_states (hash, tenant_slug, adapter, kind, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6);
