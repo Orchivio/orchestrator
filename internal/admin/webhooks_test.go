@@ -104,6 +104,7 @@ func TestReceiveAppWebhookTwoSteps(t *testing.T) {
 	if _, err := e.connect(t, "github", "org-2"); err != nil {
 		t.Fatal(err)
 	}
+	connectBeta(t, e, "org-3")
 	e.conn.hookStep1 = admin.WebhookResult{ExternalID: "org-1", NeedsCredential: true}
 	e.conn.hookStep2 = admin.WebhookResult{ExternalID: "org-1", CodeHost: []*pluginv1.CodeHostEvent{{ExternalId: "r1"}}}
 
@@ -125,27 +126,67 @@ func TestReceiveAppWebhookTwoSteps(t *testing.T) {
 	}
 }
 
+// connectBeta connects github externalID for a second tenant beta that also
+// assigns github as its code host.
+func connectBeta(t *testing.T, e *connEnv, externalID string) {
+	t.Helper()
+	if _, err := e.store.GetTenant(ctx, "beta"); errors.Is(err, admin.ErrNotFound) {
+		if _, err := e.svc.CreateTenant(ctx, admin.Tenant{Slug: "beta", DisplayName: "Beta", TrackerAdapter: "linear", CodeHostAdapter: "github"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.svc.Authorize(ctx, "beta", "github"); err != nil {
+		t.Fatal(err)
+	}
+	e.conn.completed = admin.Completed{Data: []byte("plain-" + externalID), Label: "Label " + externalID, ExternalID: externalID}
+	if _, err := e.svc.Callback(ctx, "github", map[string]string{"code": "c0de", "state": e.conn.state}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReceiveAppWebhook(t *testing.T) {
 	events := []*pluginv1.CodeHostEvent{{ExternalId: "r1"}}
+	twoSteps := admin.WebhookResult{ExternalID: "org-1", NeedsCredential: true}
 	for _, tc := range []struct {
 		name          string
 		step1         admin.WebhookResult
 		noApp, noConn bool
+		setup         func(t *testing.T, e *connEnv, c admin.Connection)
 		wantErr       error
 		wantEvents    []string
 		wantCalls     int
 	}{
 		{name: "UnknownExternalID", step1: admin.WebhookResult{ExternalID: "org-gone", NeedsCredential: true}, wantCalls: 1},
-		{name: "Unsupported", step1: admin.WebhookResult{ExternalID: "org-1", CodeHost: events}, noApp: true, noConn: true, wantErr: admin.ErrNotFound},
+		{name: "Unsupported", step1: admin.WebhookResult{ExternalID: "org-1", CodeHost: events}, noApp: true, wantErr: admin.ErrNotFound},
 		{name: "SingleStep", step1: admin.WebhookResult{ExternalID: "org-1", CodeHost: events}, noConn: true, wantEvents: []string{"r1"}, wantCalls: 1},
+		{name: "TwoSteps", step1: twoSteps, wantEvents: []string{"step2"}, wantCalls: 2},
+		{name: "NeedsReauth", step1: twoSteps, wantCalls: 1, setup: func(t *testing.T, e *connEnv, c admin.Connection) {
+			stored := e.store.conns[c.ID]
+			if ok, err := e.store.UpdateConnectionCredentialIf(ctx, c.ID, stored.c.UpdatedAt, stored.cred, nil, admin.StatusNeedsReauth); err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+		}},
+		{name: "TenantNoLongerAssignsAdapter", step1: twoSteps, wantCalls: 1, setup: func(t *testing.T, e *connEnv, _ admin.Connection) {
+			connectBeta(t, e, "org-3") // beta keeps github assigned, so step 1 runs
+			tn := e.store.tenants["acme"]
+			tn.CodeHostAdapter = "gitlab"
+			e.store.tenants["acme"] = tn
+		}},
+		{name: "Step2OtherExternalID", step1: twoSteps, wantCalls: 2, setup: func(_ *testing.T, e *connEnv, _ admin.Connection) {
+			e.conn.hookStep2.ExternalID = "org-2"
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newConnEnv(t)
-			if _, err := e.connect(t, "github", "org-1"); err != nil {
+			c, err := e.connect(t, "github", "org-1")
+			if err != nil {
 				t.Fatal(err)
 			}
 			e.conn.hookStep1, e.conn.noAppWebhooks, e.conn.noWebhooks = tc.step1, tc.noApp, tc.noConn
 			e.conn.hookStep2 = admin.WebhookResult{ExternalID: "org-1", CodeHost: []*pluginv1.CodeHostEvent{{ExternalId: "step2"}}}
+			if tc.setup != nil {
+				tc.setup(t, e, c)
+			}
 
 			evs, err := e.svc.ReceiveAppWebhook(ctx, "github", admin.WebhookDelivery{Body: []byte("{}")})
 
