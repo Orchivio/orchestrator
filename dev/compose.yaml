@@ -46,8 +46,6 @@ services:
       LINEAR_WEBHOOK_SECRET: ${LINEAR_WEBHOOK_SECRET:-}
       LINEAR_WEBHOOK_SECRET_REF: ${LINEAR_WEBHOOK_SECRET_REF:-}
       ORCHIVIO_GRPC_ADDR: 0.0.0.0:7101
-    ports:
-      - "127.0.0.1:7102:7102" # Linear app webhooks (POST /webhook); tunnel or reverse proxy in front
 
   adapter-github:
     image: ghcr.io/orchivio/adapter-github:${ORCHIVIO_VERSION:-main}
