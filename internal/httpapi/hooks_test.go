@@ -208,7 +208,7 @@ func TestAppWideWebhookResolvesConnectionByExternalID(t *testing.T) {
 		t.Fatalf("routed = %v", got)
 	}
 	calls := e.conn.webhookCalls()
-	if len(calls) != 2 || calls[0].kind != admin.KindCodeHost || calls[0].cred != "" || calls[0].secret != "" || calls[0].headers["authorization"] != "" {
+	if len(calls) != 2 || calls[0].kind != admin.KindCodeHost || calls[0].cred != "" || calls[0].secret != "" || calls[0].headers["authorization"] != "Bearer x" {
 		t.Fatalf("calls = %+v", calls)
 	}
 }
@@ -370,5 +370,84 @@ func TestAppWideWebhookInvalidSignatureIs401(t *testing.T) {
 	}
 	if got := e.routedEvents(); len(got) != 0 {
 		t.Fatalf("routed = %v", got)
+	}
+}
+
+func TestHooksAuthorizationHeader(t *testing.T) {
+	e := newConnEnv(t)
+	tn := e.store.tenants["acme"]
+	tn.TrackerAdapter = "jira-cloud"
+	e.store.tenants["acme"] = tn
+	id := e.connected("acme", "jira-cloud", "site-1")
+	_, secret := e.enable("acme", id)
+	e.conn.hookExternalID = "site-1"
+
+	for path, wantAuthorization := range map[string]string{"/hooks/jira-cloud": "JWT abc", "/hooks/jira-cloud/" + id: ""} {
+		e.conn.hookCalls = nil
+		rec := e.hook(path, `{}`, "Authorization", "JWT abc", "Proxy-Authorization", "Basic cHJveHk=", "X-Signature", secret)
+		if rec.Code != 204 {
+			t.Fatal(path, rec.Code, rec.Body.String())
+		}
+		calls := e.conn.webhookCalls()
+		if len(calls) == 0 {
+			t.Fatalf("%s: adapter not called", path)
+		}
+		if got, ok := calls[0].headers["authorization"]; got != wantAuthorization || ok != (wantAuthorization != "") {
+			t.Errorf("%s: authorization = %q", path, got)
+		}
+		if _, ok := calls[0].headers["proxy-authorization"]; ok {
+			t.Errorf("%s: proxy-authorization forwarded", path)
+		}
+	}
+	if strings.Contains(e.logs.String(), "JWT abc") {
+		t.Fatal("authorization header logged")
+	}
+}
+
+func TestEnableWebhookBody(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "linear", "ws1")
+	path := "/api/v1/tenants/acme/connections/" + id + "/webhook"
+
+	supplied := e.do("POST", path, `{"secret":" own-secret\n"}`)
+	if supplied.Code != 200 || strings.Contains(supplied.Body.String(), "own-secret") {
+		t.Fatal(supplied.Code, supplied.Body.String())
+	}
+	if m := decode(t, supplied); m["url"] != "http://localhost:8088/hooks/linear/"+id || len(m) != 1 {
+		t.Fatalf("response = %v", m)
+	}
+	e.conn.hookTracker = []*pluginv1.TrackerEvent{{ExternalId: "ev1"}}
+	if rec := e.hook("/hooks/linear/"+id, `{}`, "X-Signature", "own-secret"); rec.Code != 204 {
+		t.Fatal("supplied secret not used:", rec.Code)
+	}
+
+	for _, body := range []string{"", "{}"} {
+		rec := e.do("POST", path, body)
+		if m := decode(t, rec); rec.Code != 200 || m["secret"] == nil || m["secret"] == "" {
+			t.Fatalf("body %q: %d %v", body, rec.Code, m)
+		}
+	}
+
+	for body, want := range map[string]int{`{"secret":"a\u0000b"}`: 422, `{"secret":1}`: 400, `{"other":"x"}`: 400} {
+		if rec := e.do("POST", path, body); rec.Code != want || strings.Contains(rec.Body.String(), "a\\u0000b") {
+			t.Errorf("body %s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestWebhookUnsupportedWayIs404(t *testing.T) {
+	e := newConnEnv(t)
+	id := e.connected("acme", "github", "inst1")
+	_, secret := e.enable("acme", id)
+	e.conn.hookExternalID = "inst1"
+	e.conn.noWebhooks, e.conn.noAppWebhooks = true, true
+
+	for _, path := range []string{"/hooks/github/" + id, "/hooks/github"} {
+		if rec := e.hook(path, `{}`, "X-Signature", secret); rec.Code != 404 || rec.Body.Len() != 0 {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if calls := e.conn.webhookCalls(); len(calls) != 0 {
+		t.Fatalf("adapter called: %+v", calls)
 	}
 }

@@ -60,26 +60,45 @@ type FormField struct {
 	Secret, Required bool
 }
 
+// WebhookSupport says which ways of webhook delivery an adapter accepts:
+// Connection is POST /hooks/{adapter}/{id} with a per-connection secret, App
+// the app-wide POST /hooks/{adapter} verified with the adapter's own secret.
+type WebhookSupport struct{ Connection, App bool }
+
+// WebhookResult is an adapter's answer to a webhook delivery. NeedsCredential
+// asks for a second call with the credential of the connection ExternalID
+// names (app-wide step 1 of adapters that read the object back).
+type WebhookResult struct {
+	Tracker         []*pluginv1.TrackerEvent
+	CodeHost        []*pluginv1.CodeHostEvent
+	ExternalID      string
+	NeedsCredential bool
+}
+
 // Connector talks to the adapters named in ORCHIVIO_ADAPTERS; kind selects
 // the tracker or code host service of the adapter.
 type Connector interface {
 	BeginConnect(ctx context.Context, adapter, kind, tenant, redirectURI, state string) (string, error)
-	CompleteConnect(ctx context.Context, adapter, kind, redirectURI string, query map[string]string) (Completed, error)
+	// CompleteConnect and Refresh pass webhookURL, the app-wide webhook URL
+	// ("" unless public https), to adapters that register webhooks themselves.
+	CompleteConnect(ctx context.Context, adapter, kind, redirectURI, webhookURL string, query map[string]string) (Completed, error)
 	// Form lists the fields the adapter wants for connecting by form; empty means OAuth only.
 	Form(ctx context.Context, adapter, kind string) ([]FormField, error)
 	// CompleteForm connects with the filled-in fields; errors never contain the values.
 	CompleteForm(ctx context.Context, adapter, kind string, fields map[string]string) (Completed, error)
-	Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time) (Completed, error)
+	Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time, webhookURL string) (Completed, error)
 	Disconnect(ctx context.Context, adapter, kind string, data []byte) error
 	CheckAccess(ctx context.Context, adapter, kind string, creds [][]byte, items []string) ([]string, error)
-	// SupportsWebhooks reports the adapter's supports_webhooks capability.
-	SupportsWebhooks(ctx context.Context, adapter, kind string) (bool, error)
+	// WebhookSupport reports the adapter's supports_connection_webhooks and
+	// supports_app_webhooks capabilities.
+	WebhookSupport(ctx context.Context, adapter, kind string) (WebhookSupport, error)
 	// HandleWebhook lets the adapter verify and translate a webhook delivery; cred
 	// is the connection's credential, creds all of the tenant's active ones of
-	// kind (as streams get them, e.g. for loop guards). cred, creds and secret
-	// are empty for app-wide webhooks. A bad signature is ErrCredentialRejected.
+	// kind (as streams get them, e.g. for loop guards). Per connection, secret
+	// is set too; app-wide step 1 has neither, step 2 cred and creds but no
+	// secret. A bad signature is ErrCredentialRejected.
 	HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string, body []byte,
-		queryToken string) (tracker []*pluginv1.TrackerEvent, codehost []*pluginv1.CodeHostEvent, externalID string, err error)
+		queryToken string) (WebhookResult, error)
 }
 
 func (s *Service) connectionsReady() error {
@@ -148,7 +167,7 @@ func (s *Service) Callback(ctx context.Context, adapter string, query map[string
 	if err != nil {
 		return Connection{}, err
 	}
-	done, err := s.connector.CompleteConnect(ctx, adapter, kind, s.redirectURI(adapter), query)
+	done, err := s.connector.CompleteConnect(ctx, adapter, kind, s.redirectURI(adapter), s.appWebhookURL(adapter), query)
 	if err != nil {
 		return Connection{}, fmt.Errorf("complete connect at %s for tenant %s: %w", adapter, tenant, err)
 	}

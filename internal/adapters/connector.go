@@ -78,12 +78,12 @@ func (c *connector) BeginConnect(ctx context.Context, adapter, kind, tenant, red
 	return resp.GetUrl(), nil
 }
 
-func (c *connector) CompleteConnect(ctx context.Context, adapter, kind, redirectURI string, query map[string]string) (admin.Completed, error) {
+func (c *connector) CompleteConnect(ctx context.Context, adapter, kind, redirectURI, webhookURL string, query map[string]string) (admin.Completed, error) {
 	cl, err := c.client(ctx, adapter, kind)
 	if err != nil {
 		return admin.Completed{}, err
 	}
-	resp, err := cl.CompleteConnect(ctx, &pluginv1.CompleteConnectRequest{RedirectUri: redirectURI, Query: query})
+	resp, err := cl.CompleteConnect(ctx, &pluginv1.CompleteConnectRequest{RedirectUri: redirectURI, Query: query, WebhookUrl: webhookURL})
 	if err != nil {
 		return admin.Completed{}, mapErr(adapter, "complete connect", err)
 	}
@@ -108,16 +108,16 @@ func (c *connector) Form(ctx context.Context, adapter, kind string) ([]admin.For
 	return fields, nil
 }
 
-func (c *connector) SupportsWebhooks(ctx context.Context, adapter, kind string) (bool, error) {
+func (c *connector) WebhookSupport(ctx context.Context, adapter, kind string) (admin.WebhookSupport, error) {
 	cl, err := c.client(ctx, adapter, kind)
 	if err != nil {
-		return false, err
+		return admin.WebhookSupport{}, err
 	}
 	caps, err := cl.GetCapabilities(ctx, &pluginv1.GetCapabilitiesRequest{})
 	if err != nil {
-		return false, mapErr(adapter, "get capabilities", err)
+		return admin.WebhookSupport{}, mapErr(adapter, "get capabilities", err)
 	}
-	return caps.GetSupportsWebhooks(), nil
+	return admin.WebhookSupport{Connection: caps.GetSupportsConnectionWebhooks(), App: caps.GetSupportsAppWebhooks()}, nil
 }
 
 func (c *connector) CompleteForm(ctx context.Context, adapter, kind string, fields map[string]string) (admin.Completed, error) {
@@ -147,12 +147,12 @@ func redact(err error, fields map[string]string) error {
 	return status.Error(st.Code(), msg)
 }
 
-func (c *connector) Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time) (admin.Completed, error) {
+func (c *connector) Refresh(ctx context.Context, adapter, kind string, data []byte, refreshAfter *time.Time, webhookURL string) (admin.Completed, error) {
 	cl, err := c.client(ctx, adapter, kind)
 	if err != nil {
 		return admin.Completed{}, err
 	}
-	cred, err := cl.RefreshCredential(ctx, &pluginv1.RefreshCredentialRequest{Credential: credential(data, refreshAfter)})
+	cred, err := cl.RefreshCredential(ctx, &pluginv1.RefreshCredentialRequest{Credential: credential(data, refreshAfter), WebhookUrl: webhookURL})
 	if err != nil {
 		return admin.Completed{}, mapErr(adapter, "refresh credential", err)
 	}
@@ -206,10 +206,10 @@ func completed(cred *pluginv1.Credential) admin.Completed {
 // HandleWebhook passes a webhook delivery to the adapter's service of kind.
 // Error messages are redacted of the secret, in case an adapter echoes it.
 func (c *connector) HandleWebhook(ctx context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string,
-	body []byte, queryToken string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
+	body []byte, queryToken string) (admin.WebhookResult, error) {
 	cl, err := c.client(ctx, adapter, kind)
 	if err != nil {
-		return nil, nil, "", err
+		return admin.WebhookResult{}, err
 	}
 	req := &pluginv1.HandleWebhookRequest{Headers: headers, Body: body, QueryToken: queryToken, Secret: secret}
 	if cred != nil {
@@ -225,15 +225,15 @@ func (c *connector) HandleWebhook(ctx context.Context, adapter, kind string, cre
 	case pluginv1.TrackerAdapterClient:
 		resp, err := cl.HandleWebhook(ctx, req)
 		if err != nil {
-			return nil, nil, "", fail(err)
+			return admin.WebhookResult{}, fail(err)
 		}
-		return resp.GetEvents(), nil, resp.GetExternalId(), nil
+		return admin.WebhookResult{Tracker: resp.GetEvents(), ExternalID: resp.GetExternalId(), NeedsCredential: resp.GetNeedsCredential()}, nil
 	case pluginv1.CodeHostAdapterClient:
 		resp, err := cl.HandleWebhook(ctx, req)
 		if err != nil {
-			return nil, nil, "", fail(err)
+			return admin.WebhookResult{}, fail(err)
 		}
-		return nil, resp.GetEvents(), resp.GetExternalId(), nil
+		return admin.WebhookResult{CodeHost: resp.GetEvents(), ExternalID: resp.GetExternalId(), NeedsCredential: resp.GetNeedsCredential()}, nil
 	}
-	return nil, nil, "", fmt.Errorf("%w: unknown adapter kind %q", admin.ErrAdapter, kind)
+	return admin.WebhookResult{}, fmt.Errorf("%w: unknown adapter kind %q", admin.ErrAdapter, kind)
 }

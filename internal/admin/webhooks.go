@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -18,13 +20,15 @@ import (
 
 const (
 	webhookSecretBytes = 32
+	maxWebhookSecret   = 512 // characters
 	hooksPath          = "/hooks/"
 	webhookField       = "webhook"
-	msgNoWebhooks      = "adapter does not support webhooks"
+	msgNoWebhooks      = "adapter does not support webhooks per connection"
+	msgBadSecret       = "secret must be 1 to 512 characters without control characters"
 )
 
 // WebhookDelivery is one incoming webhook request as the adapter needs it:
-// lower-case header names, no Authorization header.
+// lower-case header names, Authorization only on the app-wide way.
 type WebhookDelivery struct {
 	Headers    map[string]string
 	Body       []byte
@@ -39,15 +43,14 @@ type WebhookEvents struct {
 	CodeHost []*pluginv1.CodeHostEvent
 }
 
-// EnableWebhook creates or renews the connection's webhook secret and returns
-// it with the URL the provider has to call. This is the only place the secret
-// is ever handed out; it is stored sealed like credentials. An adapter without
-// supports_webhooks is a validation error on field webhook.
-//
-// App-wide adapters (one webhook for all connections, e.g. a GitHub App) have
-// no capability to tell them apart, so they are not refused here; instead
-// ReceiveWebhook drops a delivery whose external id names another connection.
-func (s *Service) EnableWebhook(ctx context.Context, tenant string, id uuid.UUID) (url, secret string, err error) {
+// EnableWebhook sets or renews the connection's webhook secret and returns the
+// URL the provider has to call. An empty secret is generated and returned as
+// generated, the only place it is ever handed out; a supplied one (trimmed,
+// 1-512 characters, no control characters) is never returned, as the tenant
+// knows it. Both are stored sealed like credentials. An adapter without
+// supports_connection_webhooks or a bad secret is a validation error on field
+// webhook.
+func (s *Service) EnableWebhook(ctx context.Context, tenant string, id uuid.UUID, secret string) (url, generated string, err error) {
 	c, err := s.GetConnection(ctx, tenant, id)
 	if err != nil {
 		return "", "", err
@@ -55,18 +58,23 @@ func (s *Service) EnableWebhook(ctx context.Context, tenant string, id uuid.UUID
 	if err := s.connectionsReady(); err != nil {
 		return "", "", err
 	}
-	supported, err := s.connector.SupportsWebhooks(ctx, c.Adapter, c.Kind)
+	support, err := s.connector.WebhookSupport(ctx, c.Adapter, c.Kind)
 	if err != nil {
 		return "", "", err
 	}
-	if !supported {
+	if !support.Connection {
 		return "", "", &ValidationError{Fields: []config.FieldError{{Field: webhookField, Message: msgNoWebhooks}}}
 	}
-	raw := make([]byte, webhookSecretBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", "", fmt.Errorf("webhook secret: %w", err)
+	if secret == "" {
+		raw := make([]byte, webhookSecretBytes)
+		if _, err := rand.Read(raw); err != nil {
+			return "", "", fmt.Errorf("webhook secret: %w", err)
+		}
+		secret = base64.RawURLEncoding.EncodeToString(raw)
+		generated = secret
+	} else if secret = strings.TrimSpace(secret); !validWebhookSecret(secret) {
+		return "", "", &ValidationError{Fields: []config.FieldError{{Field: webhookField, Message: msgBadSecret}}}
 	}
-	secret = base64.RawURLEncoding.EncodeToString(raw)
 	sealed, err := s.box.Seal([]byte(secret))
 	if err != nil {
 		return "", "", err
@@ -75,7 +83,14 @@ func (s *Service) EnableWebhook(ctx context.Context, tenant string, id uuid.UUID
 		return "", "", err
 	}
 	s.changed(ctx)
-	return s.webhookURL(c), secret, nil
+	return s.webhookURL(c), generated, nil
+}
+
+func validWebhookSecret(secret string) bool {
+	if n := utf8.RuneCountInString(secret); n == 0 || n > maxWebhookSecret || !utf8.ValidString(secret) {
+		return false
+	}
+	return !strings.ContainsFunc(secret, unicode.IsControl)
 }
 
 // DisableWebhook removes the connection's webhook secret; deliveries for it
@@ -95,10 +110,21 @@ func (s *Service) webhookURL(c Connection) string {
 	return strings.TrimRight(s.publicURL, "/") + hooksPath + url.PathEscape(c.Adapter) + "/" + c.ID.String()
 }
 
+// appWebhookURL is the app-wide webhook URL of adapter, which adapters that
+// register webhooks themselves (Jira Cloud) use; "" unless the public URL is
+// https, as providers cannot reach anything else.
+func (s *Service) appWebhookURL(adapter string) string {
+	if !strings.HasPrefix(s.publicURL, "https://") {
+		return ""
+	}
+	return strings.TrimRight(s.publicURL, "/") + hooksPath + url.PathEscape(adapter)
+}
+
 // ReceiveWebhook hands a delivery for connection id to its adapter and returns
 // the events for routing. ErrNotFound unless the connection is live, active,
-// of adapter, still assigned to its tenant and has a webhook; ErrUnauthorized
-// when the adapter rejects the signature.
+// of adapter, still assigned to its tenant and has a webhook, and the adapter
+// supports webhooks per connection; ErrUnauthorized when the adapter rejects
+// the signature.
 func (s *Service) ReceiveWebhook(ctx context.Context, adapter string, id uuid.UUID, d WebhookDelivery) (WebhookEvents, error) {
 	if err := s.connectionsReady(); err != nil {
 		return WebhookEvents{}, err
@@ -110,6 +136,9 @@ func (s *Service) ReceiveWebhook(ctx context.Context, adapter string, id uuid.UU
 	if !s.usable(ctx, c, adapter) || !c.WebhookConfigured {
 		return WebhookEvents{}, fmt.Errorf("webhook of connection %s: %w", id, ErrNotFound)
 	}
+	if err := s.supports(ctx, adapter, c.Kind, func(w WebhookSupport) bool { return w.Connection }); err != nil {
+		return WebhookEvents{}, err
+	}
 	sealed, err := s.store.ConnectionWebhookSecret(ctx, id)
 	if err != nil {
 		return WebhookEvents{}, err
@@ -118,6 +147,13 @@ func (s *Service) ReceiveWebhook(ctx context.Context, adapter string, id uuid.UU
 	if err != nil {
 		return WebhookEvents{}, fmt.Errorf("webhook secret of connection %s: %w", id, err)
 	}
+	return s.withCredential(ctx, adapter, c, string(secret), d)
+}
+
+// withCredential calls the adapter with c's credential and all the tenant's
+// active ones of c's kind and returns the events for c. A delivery the
+// adapter attributes to another connection is dropped: polling covers it.
+func (s *Service) withCredential(ctx context.Context, adapter string, c Connection, secret string, d WebhookDelivery) (WebhookEvents, error) {
 	cred, err := s.openCredential(ctx, c)
 	if err != nil {
 		return WebhookEvents{}, err
@@ -130,22 +166,35 @@ func (s *Service) ReceiveWebhook(ctx context.Context, adapter string, id uuid.UU
 	if err != nil {
 		return WebhookEvents{}, err
 	}
-	tracker, codeHost, externalID, err := s.connector.HandleWebhook(ctx, adapter, c.Kind, cred, all[c.Kind], string(secret), d.Headers, d.Body, d.QueryToken)
+	res, err := s.connector.HandleWebhook(ctx, adapter, c.Kind, cred, all[c.Kind], secret, d.Headers, d.Body, d.QueryToken)
 	if err != nil {
-		return WebhookEvents{}, webhookErr(adapter, id.String(), err)
+		return WebhookEvents{}, webhookErr(adapter, c.ID.String(), err)
 	}
-	if externalID != "" && externalID != c.ExternalID {
-		// e.g. an app-wide adapter verifying with its own secret: the
-		// delivery is about another connection, which polling covers.
-		s.log.Debug("webhook for another connection dropped", "adapter", adapter, "connection", id)
+	if res.ExternalID != "" && res.ExternalID != c.ExternalID {
+		s.log.Debug("webhook for another connection dropped", "adapter", adapter, "connection", c.ID)
 		return WebhookEvents{}, nil
 	}
-	return s.received(ctx, c, tracker, codeHost)
+	return s.received(ctx, c, res.Tracker, res.CodeHost)
 }
 
-// ReceiveAppWebhook handles a delivery of an app-wide webhook: the adapter
-// names the connection by external id. A delivery for no usable connection is
-// ignored (empty events, no error).
+// supports is ErrNotFound unless way holds for the adapter's webhook support.
+func (s *Service) supports(ctx context.Context, adapter, kind string, way func(WebhookSupport) bool) error {
+	support, err := s.connector.WebhookSupport(ctx, adapter, kind)
+	if err != nil {
+		return err
+	}
+	if !way(support) {
+		return fmt.Errorf("webhook way of %s: %w", adapter, ErrNotFound)
+	}
+	return nil
+}
+
+// ReceiveAppWebhook handles a delivery of an app-wide webhook in up to two
+// steps: the adapter verifies it with its own secret and names the connection
+// by external id; if it needs the connection's credential to build the
+// events, it is called again with it. A delivery for no usable connection is
+// ignored (empty events, no error, no second call). ErrNotFound when the
+// adapter does not support app-wide webhooks.
 func (s *Service) ReceiveAppWebhook(ctx context.Context, adapter string, d WebhookDelivery) (WebhookEvents, error) {
 	if err := s.connectionsReady(); err != nil {
 		return WebhookEvents{}, err
@@ -154,21 +203,27 @@ func (s *Service) ReceiveAppWebhook(ctx context.Context, adapter string, d Webho
 	if err != nil || kind == "" {
 		return WebhookEvents{}, err
 	}
-	tracker, codeHost, externalID, err := s.connector.HandleWebhook(ctx, adapter, kind, nil, nil, "", d.Headers, d.Body, d.QueryToken)
+	if err := s.supports(ctx, adapter, kind, func(w WebhookSupport) bool { return w.App }); err != nil {
+		return WebhookEvents{}, err
+	}
+	res, err := s.connector.HandleWebhook(ctx, adapter, kind, nil, nil, "", d.Headers, d.Body, d.QueryToken)
 	if err != nil {
 		return WebhookEvents{}, webhookErr(adapter, "(app-wide)", err)
 	}
-	if externalID == "" {
+	if res.ExternalID == "" {
 		return WebhookEvents{}, nil
 	}
-	c, err := s.store.ConnectionByExternalID(ctx, adapter, externalID)
+	c, err := s.store.ConnectionByExternalID(ctx, adapter, res.ExternalID)
 	if errors.Is(err, ErrNotFound) || err == nil && (!s.usable(ctx, c, adapter) || c.Kind != kind) {
 		return WebhookEvents{}, nil
 	}
 	if err != nil {
 		return WebhookEvents{}, err
 	}
-	return s.received(ctx, c, tracker, codeHost)
+	if res.NeedsCredential {
+		return s.withCredential(ctx, adapter, c, "", d)
+	}
+	return s.received(ctx, c, res.Tracker, res.CodeHost)
 }
 
 // usable reports whether c is active, belongs to adapter (compared in

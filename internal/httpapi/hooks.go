@@ -14,8 +14,12 @@ import (
 	"github.com/orchivio/orchestrator/internal/admin"
 )
 
-// droppedHookHeaders never reach an adapter.
-var droppedHookHeaders = map[string]bool{"authorization": true, "proxy-authorization": true}
+// Header names that never reach an adapter; authorization only on the
+// app-wide way, where adapters verify it themselves (Jira Cloud's JWT).
+const (
+	authorizationHeader      = "authorization"
+	proxyAuthorizationHeader = "proxy-authorization"
+)
 
 type hooks struct {
 	svc      *admin.Service
@@ -28,7 +32,8 @@ type hooks struct {
 // POST /hooks/{adapter}. No API token: the adapter checks the signature. The
 // events go to tracker or codeHost (the stream handlers, which drop
 // duplicates). Responses carry no body: 204 handled or ignored, 401 bad
-// signature, 404 unknown connection, 413 body over 1 MiB.
+// signature, 404 unknown connection or way the adapter does not support, 413
+// body over 1 MiB.
 func NewHooks(svc *admin.Service, tracker func(ctx context.Context, tenant string, ev *pluginv1.TrackerEvent) error,
 	codeHost func(ctx context.Context, tenant string, ev *pluginv1.CodeHostEvent) error, log *slog.Logger) http.Handler {
 	h := &hooks{svc: svc, tracker: tracker, codeHost: codeHost, log: log}
@@ -44,7 +49,7 @@ func (h *hooks) connection(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	d, ok := delivery(w, r)
+	d, ok := delivery(w, r, false)
 	if !ok {
 		return
 	}
@@ -53,7 +58,7 @@ func (h *hooks) connection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *hooks) appWide(w http.ResponseWriter, r *http.Request) {
-	d, ok := delivery(w, r)
+	d, ok := delivery(w, r, true)
 	if !ok {
 		return
 	}
@@ -62,7 +67,7 @@ func (h *hooks) appWide(w http.ResponseWriter, r *http.Request) {
 }
 
 // delivery reads the request for the adapter; false means it already answered.
-func delivery(w http.ResponseWriter, r *http.Request) (admin.WebhookDelivery, bool) {
+func delivery(w http.ResponseWriter, r *http.Request, keepAuthorization bool) (admin.WebhookDelivery, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	var tooLarge *http.MaxBytesError
 	switch {
@@ -75,7 +80,8 @@ func delivery(w http.ResponseWriter, r *http.Request) (admin.WebhookDelivery, bo
 	}
 	headers := make(map[string]string, len(r.Header))
 	for name, values := range r.Header {
-		if name = strings.ToLower(name); !droppedHookHeaders[name] {
+		name = strings.ToLower(name)
+		if name != proxyAuthorizationHeader && (keepAuthorization || name != authorizationHeader) {
 			headers[name] = strings.Join(values, ", ")
 		}
 	}

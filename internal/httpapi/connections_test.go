@@ -42,12 +42,13 @@ type fakeConnector struct {
 	hookTracker    []*pluginv1.TrackerEvent
 	hookCodeHost   []*pluginv1.CodeHostEvent
 	hookExternalID string
-	noWebhooks     bool  // SupportsWebhooks answers false
+	noWebhooks     bool  // WebhookSupport.Connection is false
+	noAppWebhooks  bool  // WebhookSupport.App is false
 	hookErr        error // returned by every HandleWebhook call when set
 }
 
-func (f *fakeConnector) SupportsWebhooks(context.Context, string, string) (bool, error) {
-	return !f.noWebhooks, nil
+func (f *fakeConnector) WebhookSupport(context.Context, string, string) (admin.WebhookSupport, error) {
+	return admin.WebhookSupport{Connection: !f.noWebhooks, App: !f.noAppWebhooks}, nil
 }
 
 type webhookCall struct {
@@ -57,7 +58,7 @@ type webhookCall struct {
 }
 
 func (f *fakeConnector) HandleWebhook(_ context.Context, adapter, kind string, cred []byte, creds [][]byte, secret string, headers map[string]string,
-	body []byte, token string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
+	body []byte, token string) (admin.WebhookResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	call := webhookCall{adapter: adapter, kind: kind, cred: string(cred), secret: secret, token: token, body: string(body), headers: headers}
@@ -66,12 +67,12 @@ func (f *fakeConnector) HandleWebhook(_ context.Context, adapter, kind string, c
 	}
 	f.hookCalls = append(f.hookCalls, call)
 	if f.hookErr != nil {
-		return nil, nil, "", f.hookErr
+		return admin.WebhookResult{}, f.hookErr
 	}
 	if secret != "" && headers["x-signature"] != secret {
-		return nil, nil, "", fmt.Errorf("handle webhook at %s: %w", adapter, admin.ErrCredentialRejected)
+		return admin.WebhookResult{}, fmt.Errorf("handle webhook at %s: %w", adapter, admin.ErrCredentialRejected)
 	}
-	return f.hookTracker, f.hookCodeHost, f.hookExternalID, nil
+	return admin.WebhookResult{Tracker: f.hookTracker, CodeHost: f.hookCodeHost, ExternalID: f.hookExternalID}, nil
 }
 
 func (f *fakeConnector) webhookCalls() []webhookCall {
@@ -87,7 +88,7 @@ func (f *fakeConnector) BeginConnect(_ context.Context, _, _, _, _, state string
 	return "https://provider.example/authorize?state=" + state, f.beginErr
 }
 
-func (f *fakeConnector) CompleteConnect(context.Context, string, string, string, map[string]string) (admin.Completed, error) {
+func (f *fakeConnector) CompleteConnect(context.Context, string, string, string, string, map[string]string) (admin.Completed, error) {
 	return f.completed, f.completeErr
 }
 
@@ -102,7 +103,7 @@ func (f *fakeConnector) CompleteForm(context.Context, string, string, map[string
 	return f.completed, f.formErr
 }
 
-func (f *fakeConnector) Refresh(context.Context, string, string, []byte, *time.Time) (admin.Completed, error) {
+func (f *fakeConnector) Refresh(context.Context, string, string, []byte, *time.Time, string) (admin.Completed, error) {
 	return admin.Completed{}, errors.New("not used")
 }
 
@@ -145,7 +146,7 @@ func newConnEnv(t *testing.T) *connEnv {
 	}
 	e := &connEnv{store: newMemStore(), conn: &fakeConnector{}, logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc := admin.NewService(e.store, map[string]string{"linear": "a:1", "github": "b:2"}, box, e.conn, "http://localhost:8088",
+	svc := admin.NewService(e.store, map[string]string{"linear": "a:1", "github": "b:2", "jira-cloud": "c:3"}, box, e.conn, "http://localhost:8088",
 		time.Now, uuid.New, log)
 	_, plain, err := svc.IssueToken(t.Context(), "test", time.Hour)
 	if err != nil {

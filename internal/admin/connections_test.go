@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 
-	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
 	"github.com/orchivio/orchestrator/internal/admin"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/secretbox"
@@ -42,7 +41,16 @@ type fakeConnector struct {
 	form                  []admin.FormField
 	formErr               error
 	formCalls             int
-	noWebhooks            bool // SupportsWebhooks answers false
+	noWebhooks            bool                // WebhookSupport.Connection is false
+	noAppWebhooks         bool                // WebhookSupport.App is false
+	webhookURL            string              // last webhook URL from CompleteConnect or Refresh
+	hookStep1, hookStep2  admin.WebhookResult // HandleWebhook answers without / with a credential
+	hookCalls             []hookCall
+}
+
+type hookCall struct {
+	cred, secret string
+	creds        []string
 }
 
 type checkCall struct {
@@ -58,11 +66,11 @@ func (f *fakeConnector) BeginConnect(_ context.Context, adapter, kind, tenant, r
 	return "https://provider.example/authorize?state=" + state, nil
 }
 
-func (f *fakeConnector) CompleteConnect(_ context.Context, adapter, kind, redirectURI string, query map[string]string) (admin.Completed, error) {
+func (f *fakeConnector) CompleteConnect(_ context.Context, adapter, kind, redirectURI, webhookURL string, query map[string]string) (admin.Completed, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.completeCalls++
-	f.redirect, f.kind = redirectURI, kind
+	f.redirect, f.kind, f.webhookURL = redirectURI, kind, webhookURL
 	return f.completed, f.completeErr
 }
 
@@ -77,7 +85,7 @@ func (f *fakeConnector) CompleteForm(context.Context, string, string, map[string
 	return f.completed, f.formErr
 }
 
-func (f *fakeConnector) Refresh(ctx context.Context, _, _ string, data []byte, _ *time.Time) (admin.Completed, error) {
+func (f *fakeConnector) Refresh(ctx context.Context, _, _ string, data []byte, _ *time.Time, webhookURL string) (admin.Completed, error) {
 	if f.onRefresh != nil {
 		f.onRefresh()
 	}
@@ -88,6 +96,7 @@ func (f *fakeConnector) Refresh(ctx context.Context, _, _ string, data []byte, _
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refreshedWith = append(f.refreshedWith, data)
+	f.webhookURL = webhookURL
 	return f.refreshed, f.refreshErr
 }
 
@@ -119,13 +128,23 @@ func (f *fakeConnector) CheckAccess(ctx context.Context, adapter, kind string, c
 	return denied, f.checkErr
 }
 
-func (f *fakeConnector) SupportsWebhooks(context.Context, string, string) (bool, error) {
-	return !f.noWebhooks, nil
+func (f *fakeConnector) WebhookSupport(context.Context, string, string) (admin.WebhookSupport, error) {
+	return admin.WebhookSupport{Connection: !f.noWebhooks, App: !f.noAppWebhooks}, nil
 }
 
-func (f *fakeConnector) HandleWebhook(context.Context, string, string, []byte, [][]byte, string, map[string]string, []byte,
-	string) ([]*pluginv1.TrackerEvent, []*pluginv1.CodeHostEvent, string, error) {
-	return nil, nil, "", nil
+func (f *fakeConnector) HandleWebhook(_ context.Context, _, _ string, cred []byte, creds [][]byte, secret string, _ map[string]string, _ []byte,
+	_ string) (admin.WebhookResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := hookCall{cred: string(cred), secret: secret}
+	for _, c := range creds {
+		call.creds = append(call.creds, string(c))
+	}
+	f.hookCalls = append(f.hookCalls, call)
+	if cred != nil {
+		return f.hookStep2, nil
+	}
+	return f.hookStep1, nil
 }
 
 type connEnv struct {
@@ -139,13 +158,20 @@ type connEnv struct {
 
 func newConnEnv(t *testing.T) *connEnv {
 	t.Helper()
+	return newConnEnvAt(t, "http://localhost:8088")
+}
+
+// newConnEnvAt is newConnEnv with ORCHIVIO_PUBLIC_URL publicURL and a jira-cloud adapter.
+func newConnEnvAt(t *testing.T, publicURL string) *connEnv {
+	t.Helper()
 	box, err := secretbox.New(testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := &connEnv{store: newMemStore(), conn: &fakeConnector{}, box: box, now: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC), logs: &bytes.Buffer{}}
-	adapters := map[string]string{"linear": "adapter-linear:7101", "github": "adapter-github:7201", "gitlab": "adapter-gitlab:7301"}
-	e.svc = admin.NewService(e.store, adapters, box, e.conn, "http://localhost:8088", func() time.Time { return e.now }, uuid.New,
+	adapters := map[string]string{"linear": "adapter-linear:7101", "github": "adapter-github:7201", "gitlab": "adapter-gitlab:7301",
+		"jira-cloud": "adapter-jira:7401"}
+	e.svc = admin.NewService(e.store, adapters, box, e.conn, publicURL, func() time.Time { return e.now }, uuid.New,
 		slog.New(slog.NewTextHandler(e.logs, nil)))
 	seed(t, e.svc)
 	return e

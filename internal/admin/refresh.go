@@ -50,7 +50,7 @@ func (s *Service) refreshOne(ctx context.Context, c Connection, sealed SealedCre
 		return false
 	}
 	callCtx, cancel := context.WithTimeout(ctx, s.refreshTimeout)
-	done, err := s.connector.Refresh(callCtx, c.Adapter, c.Kind, plain, c.RefreshAfter)
+	done, err := s.connector.Refresh(callCtx, c.Adapter, c.Kind, plain, c.RefreshAfter, s.appWebhookURL(c.Adapter))
 	cancel()
 	if errors.Is(err, ErrCredentialRejected) {
 		s.log.Warn("connection needs re-authorization", "connection", c.ID, "tenant", c.TenantSlug, "adapter", c.Adapter, "error", err)
