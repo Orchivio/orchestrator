@@ -32,7 +32,7 @@ openssl rand -base64 32
 ## GitHub-App einrichten
 
 1. GitHub, Settings, Developer settings, GitHub Apps, **New GitHub App**.
-2. Name frei wählen, Homepage-URL beliebig. **Callback URL** und **Setup URL** (unter „Post installation“) beide `http://localhost:8088/oauth/callback/github`. Haken bei **Request user authorization (OAuth) during installation**. **Webhook** deaktivieren (kein Haken bei „Active“), es werden keine Webhooks benötigt.
+2. Name frei wählen, Homepage-URL beliebig. **Callback URL** und **Setup URL** (unter „Post installation“) beide `http://localhost:8088/oauth/callback/github`. Haken bei **Request user authorization (OAuth) during installation**. **Webhook** optional: Haken bei „Active“, **Webhook URL** `<public>/hooks/github`, ein **Secret** setzen und als `GITHUB_WEBHOOK_SECRET` in die `.env`. Ohne Webhook pollt der Adapter.
 3. Repository permissions:
    - Contents: Read and write
    - Pull requests: Read and write
@@ -56,7 +56,7 @@ Die App wird nicht von Hand installiert: Das passiert beim Verbinden (siehe unte
 
 Orchivio läuft in Linear als **App-User** einer OAuth-App: eigener Nutzer, erwähnbar und zuweisbar, kostet keinen Platz. Du brauchst Admin-Rechte im Workspace.
 
-1. Settings, API, **OAuth applications**, neue App anlegen (<https://linear.app/settings/api/applications/new>). Name **Orchivio** (wird zum Anzeigenamen des App-Users). **Redirect URI**: `http://localhost:8088/oauth/callback/linear`. Webhooks aus. „Client credentials“ ist nicht mehr nötig.
+1. Settings, API, **OAuth applications**, neue App anlegen (<https://linear.app/settings/api/applications/new>). Name **Orchivio** (wird zum Anzeigenamen des App-Users). **Redirect URI**: `http://localhost:8088/oauth/callback/linear`. Webhooks optional: URL `<public>/hooks/linear`, das Signing-Secret als `LINEAR_WEBHOOK_SECRET` in die `.env`. „Client credentials“ ist nicht mehr nötig.
 2. Client-ID und Client-Secret kommen als `LINEAR_CLIENT_ID` und `LINEAR_CLIENT_SECRET` in die `.env`.
 3. Den **Team-Key** (z. B. `ORC`) findest du in den Team-Einstellungen. Er gehört als `ORCHIVIO_SEED_TEAM_KEY` in die `.env` (und damit in `trackerKey` des Projekts).
 4. Bedienung: In einem Ticket des Teams `@Orchivio` im Kommentar erwähnen, oder das Ticket an Orchivio delegieren (Zuweisen-Menü, Orchivio auswählen). Nach dem Verbinden erscheint Orchivio als App-User im Workspace.
@@ -265,7 +265,17 @@ Für einen Rechner mit nur Jira Data Center und selbst betriebenem GitLab hinter
 
 ## Webhooks im Betrieb
 
-Webhook-URLs (`/hooks/{adapter}/{connectionId}`) brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret schickt das Secret als `?token=…` in der URL. Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **keine Query-Strings protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
+Alle Webhooks gehen über den Orchestrator (`<public>` = `ORCHIVIO_PUBLIC_URL`, über Tunnel oder Reverse-Proxy erreichbar). Kein Adapter ist von außen erreichbar. Es gibt zwei Wege; ein nicht unterstützter Weg antwortet mit 404.
+
+| Weg | URL | Anbieter |
+|---|---|---|
+| App-weit (alle Mandanten) | `<public>/hooks/<adapter>` | Linear (OAuth-App, `LINEAR_WEBHOOK_SECRET`), GitHub (GitHub-App, `GITHUB_WEBHOOK_SECRET`), Jira Cloud |
+| Pro Verbindung | `<public>/hooks/<adapter>/<connectionId>` | Linear, GitHub, Jira Cloud, Jira Data Center, GitLab |
+
+- **Jira Cloud App-weit:** Der Adapter legt die Webhooks nach dem OAuth-Verbinden selbst an (nur bei öffentlichem `https` in `ORCHIVIO_PUBLIC_URL`), verlängert sie vor Ablauf und löscht sie beim Trennen. Das braucht den zusätzlichen Scope `manage:jira-webhook`; bestehende Jira-Cloud-Verbindungen müssen einmal neu zustimmen. Zustellungen sind mit dem Client-Secret der OAuth-App signiert.
+- **Pro Verbindung:** `POST /api/v1/tenants/<t>/connections/<id>/webhook` erzeugt ein Secret und gibt es einmalig zurück. Vergibt der Anbieter das Secret selbst (z. B. Linear-Workspace-Webhook), den Body `{"secret": "…"}` mitschicken; dann gibt die API es nicht zurück.
+- Webhook-URLs brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret-Feld schickt das Secret als `?token=…` in der URL.
+- Auf dem App-weiten Weg wird der `Authorization`-Header an den Adapter weitergereicht (Jira Cloud signiert dort). Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **weder Query-Strings noch den `Authorization`-Header protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
 
 ## Bauen und Veröffentlichen
 
@@ -296,5 +306,5 @@ Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
 - gRPC ohne TLS und ohne Authentifizierung (Server, Adapter standardmäßig nur an `127.0.0.1` gebunden); mTLS vor entfernten Workern.
 - Keine Kommentare im PR-Review.
 - Kein Resume und keine Snapshots: Jede Antwort startet einen neuen Lauf.
-- Nur Polling, keine Webhooks.
+- Webhooks sind optional; ohne sie pollt jeder Adapter.
 - Die Linear-GraphQL-Formen sind nicht gegen die Live-API verifiziert. Passiert nichts, zuerst die Logs von `adapter-linear` auf GraphQL-Fehler prüfen.
