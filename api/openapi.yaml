@@ -327,7 +327,7 @@ paths:
     post:
       summary: Set or renew the connection's webhook secret; a generated secret is shown only in this response
       description: >
-        Without a body (or without secret) the orchestrator generates the secret and returns it once. With
+        Without a body (or with a missing or empty secret) the orchestrator generates the secret and returns it once. With
         {"secret": "..."} it stores exactly that secret (surrounding whitespace trimmed, 1 to 512 characters, no
         control characters, otherwise 422 on field webhook) and never returns it.
         The provider posts to the returned URL (POST {ORCHIVIO_PUBLIC_URL}/hooks/{adapter}/{connectionId}, no API token,
@@ -349,7 +349,12 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                secret: {type: string, minLength: 1, maxLength: 512, description: "The tenant's own secret; never returned"}
+                secret:
+                  type: string
+                  description: >-
+                    The tenant's own secret; never returned. Surrounding whitespace is trimmed; after trimming it
+                    must have 1 to 512 characters and no control characters (otherwise 422 on field webhook).
+                    Empty ("") or missing means the orchestrator generates the secret; whitespace only is 422.
       responses:
         "200":
           description: Webhook URL; the secret only if the orchestrator generated it
