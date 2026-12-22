@@ -23,19 +23,20 @@ const (
 )
 
 type Capabilities struct {
-	state                 protoimpl.MessageState `protogen:"open.v1"`
-	ContractVersion       string                 `protobuf:"bytes,1,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"` // "plugin.v1"
-	AdapterName           string                 `protobuf:"bytes,2,opt,name=adapter_name,json=adapterName,proto3" json:"adapter_name,omitempty"`
-	SupportsThreads       bool                   `protobuf:"varint,3,opt,name=supports_threads,json=supportsThreads,proto3" json:"supports_threads,omitempty"`
-	SupportsStatusUpdate  bool                   `protobuf:"varint,4,opt,name=supports_status_update,json=supportsStatusUpdate,proto3" json:"supports_status_update,omitempty"`
-	SupportsAgentActivity bool                   `protobuf:"varint,5,opt,name=supports_agent_activity,json=supportsAgentActivity,proto3" json:"supports_agent_activity,omitempty"`
-	SupportsSessionResume bool                   `protobuf:"varint,6,opt,name=supports_session_resume,json=supportsSessionResume,proto3" json:"supports_session_resume,omitempty"`
-	SupportsWebhooks      bool                   `protobuf:"varint,7,opt,name=supports_webhooks,json=supportsWebhooks,proto3" json:"supports_webhooks,omitempty"`
-	ConnectFields         []*ConnectField        `protobuf:"bytes,8,rep,name=connect_fields,json=connectFields,proto3" json:"connect_fields,omitempty"` // empty = OAuth only
-	SupportsReviewEvents  bool                   `protobuf:"varint,9,opt,name=supports_review_events,json=supportsReviewEvents,proto3" json:"supports_review_events,omitempty"`
-	SupportsOauthConnect  bool                   `protobuf:"varint,10,opt,name=supports_oauth_connect,json=supportsOauthConnect,proto3" json:"supports_oauth_connect,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	ContractVersion            string                 `protobuf:"bytes,1,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"` // "plugin.v1"
+	AdapterName                string                 `protobuf:"bytes,2,opt,name=adapter_name,json=adapterName,proto3" json:"adapter_name,omitempty"`
+	SupportsThreads            bool                   `protobuf:"varint,3,opt,name=supports_threads,json=supportsThreads,proto3" json:"supports_threads,omitempty"`
+	SupportsStatusUpdate       bool                   `protobuf:"varint,4,opt,name=supports_status_update,json=supportsStatusUpdate,proto3" json:"supports_status_update,omitempty"`
+	SupportsAgentActivity      bool                   `protobuf:"varint,5,opt,name=supports_agent_activity,json=supportsAgentActivity,proto3" json:"supports_agent_activity,omitempty"`
+	SupportsSessionResume      bool                   `protobuf:"varint,6,opt,name=supports_session_resume,json=supportsSessionResume,proto3" json:"supports_session_resume,omitempty"`
+	SupportsConnectionWebhooks bool                   `protobuf:"varint,7,opt,name=supports_connection_webhooks,json=supportsConnectionWebhooks,proto3" json:"supports_connection_webhooks,omitempty"` // per-connection way: secret/credential set on HandleWebhook
+	ConnectFields              []*ConnectField        `protobuf:"bytes,8,rep,name=connect_fields,json=connectFields,proto3" json:"connect_fields,omitempty"`                                           // empty = OAuth only
+	SupportsReviewEvents       bool                   `protobuf:"varint,9,opt,name=supports_review_events,json=supportsReviewEvents,proto3" json:"supports_review_events,omitempty"`
+	SupportsOauthConnect       bool                   `protobuf:"varint,10,opt,name=supports_oauth_connect,json=supportsOauthConnect,proto3" json:"supports_oauth_connect,omitempty"`
+	SupportsAppWebhooks        bool                   `protobuf:"varint,11,opt,name=supports_app_webhooks,json=supportsAppWebhooks,proto3" json:"supports_app_webhooks,omitempty"` // app-wide way: HandleWebhook verified with the adapter's own app secret
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -110,9 +111,9 @@ func (x *Capabilities) GetSupportsSessionResume() bool {
 	return false
 }
 
-func (x *Capabilities) GetSupportsWebhooks() bool {
+func (x *Capabilities) GetSupportsConnectionWebhooks() bool {
 	if x != nil {
-		return x.SupportsWebhooks
+		return x.SupportsConnectionWebhooks
 	}
 	return false
 }
@@ -138,6 +139,21 @@ func (x *Capabilities) GetSupportsOauthConnect() bool {
 	return false
 }
 
+func (x *Capabilities) GetSupportsAppWebhooks() bool {
+	if x != nil {
+		return x.SupportsAppWebhooks
+	}
+	return false
+}
+
+// HandleWebhook is called in three ways:
+//  1. per connection: secret, credential and credentials are set.
+//  2. app-wide, step 1: all empty except headers, body and query_token. The
+//     adapter verifies with its app secret. If it cannot build events without
+//     access it sets needs_credential in the response.
+//  3. app-wide, step 2: credential and credentials of the found connection are
+//     set, secret is empty. The adapter verifies again with the app secret
+//     (stateless) and returns the events.
 type HandleWebhookRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Credential    *Credential            `protobuf:"bytes,1,opt,name=credential,proto3" json:"credential,omitempty"`                                                                     // empty for app-wide webhooks
@@ -556,6 +572,7 @@ type CompleteConnectRequest struct {
 	RedirectUri   string                 `protobuf:"bytes,1,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
 	Query         map[string]string      `protobuf:"bytes,2,rep,name=query,proto3" json:"query,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Fields        map[string]string      `protobuf:"bytes,3,rep,name=fields,proto3" json:"fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // form instead of query
+	WebhookUrl    string                 `protobuf:"bytes,4,opt,name=webhook_url,json=webhookUrl,proto3" json:"webhook_url,omitempty"`                                                 // <ORCHIVIO_PUBLIC_URL>/hooks/<adapter>; empty if not public https
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -609,6 +626,13 @@ func (x *CompleteConnectRequest) GetFields() map[string]string {
 		return x.Fields
 	}
 	return nil
+}
+
+func (x *CompleteConnectRequest) GetWebhookUrl() string {
+	if x != nil {
+		return x.WebhookUrl
+	}
+	return ""
 }
 
 type CompleteConnectResponse struct {
@@ -674,6 +698,7 @@ func (x *CompleteConnectResponse) GetExternalId() string {
 type RefreshCredentialRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Credential    *Credential            `protobuf:"bytes,1,opt,name=credential,proto3" json:"credential,omitempty"`
+	WebhookUrl    string                 `protobuf:"bytes,2,opt,name=webhook_url,json=webhookUrl,proto3" json:"webhook_url,omitempty"` // as in CompleteConnectRequest
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -713,6 +738,13 @@ func (x *RefreshCredentialRequest) GetCredential() *Credential {
 		return x.Credential
 	}
 	return nil
+}
+
+func (x *RefreshCredentialRequest) GetWebhookUrl() string {
+	if x != nil {
+		return x.WebhookUrl
+	}
+	return ""
 }
 
 type DisconnectRequest struct {
@@ -895,19 +927,20 @@ var File_orchivio_plugin_v1_common_proto protoreflect.FileDescriptor
 
 const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"\n" +
-	"\x1forchivio/plugin/v1/common.proto\x12\x12orchivio.plugin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8f\x04\n" +
+	"\x1forchivio/plugin/v1/common.proto\x12\x12orchivio.plugin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd8\x04\n" +
 	"\fCapabilities\x12)\n" +
 	"\x10contract_version\x18\x01 \x01(\tR\x0fcontractVersion\x12!\n" +
 	"\fadapter_name\x18\x02 \x01(\tR\vadapterName\x12)\n" +
 	"\x10supports_threads\x18\x03 \x01(\bR\x0fsupportsThreads\x124\n" +
 	"\x16supports_status_update\x18\x04 \x01(\bR\x14supportsStatusUpdate\x126\n" +
 	"\x17supports_agent_activity\x18\x05 \x01(\bR\x15supportsAgentActivity\x126\n" +
-	"\x17supports_session_resume\x18\x06 \x01(\bR\x15supportsSessionResume\x12+\n" +
-	"\x11supports_webhooks\x18\a \x01(\bR\x10supportsWebhooks\x12G\n" +
+	"\x17supports_session_resume\x18\x06 \x01(\bR\x15supportsSessionResume\x12@\n" +
+	"\x1csupports_connection_webhooks\x18\a \x01(\bR\x1asupportsConnectionWebhooks\x12G\n" +
 	"\x0econnect_fields\x18\b \x03(\v2 .orchivio.plugin.v1.ConnectFieldR\rconnectFields\x124\n" +
 	"\x16supports_review_events\x18\t \x01(\bR\x14supportsReviewEvents\x124\n" +
 	"\x16supports_oauth_connect\x18\n" +
-	" \x01(\bR\x14supportsOauthConnect\"\xf2\x02\n" +
+	" \x01(\bR\x14supportsOauthConnect\x122\n" +
+	"\x15supports_app_webhooks\x18\v \x01(\bR\x13supportsAppWebhooks\"\xf2\x02\n" +
 	"\x14HandleWebhookRequest\x12>\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
@@ -941,11 +974,13 @@ const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"\fredirect_uri\x18\x02 \x01(\tR\vredirectUri\x12\x14\n" +
 	"\x05state\x18\x03 \x01(\tR\x05state\"(\n" +
 	"\x14BeginConnectResponse\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"\xcd\x02\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"\xee\x02\n" +
 	"\x16CompleteConnectRequest\x12!\n" +
 	"\fredirect_uri\x18\x01 \x01(\tR\vredirectUri\x12K\n" +
 	"\x05query\x18\x02 \x03(\v25.orchivio.plugin.v1.CompleteConnectRequest.QueryEntryR\x05query\x12N\n" +
-	"\x06fields\x18\x03 \x03(\v26.orchivio.plugin.v1.CompleteConnectRequest.FieldsEntryR\x06fields\x1a8\n" +
+	"\x06fields\x18\x03 \x03(\v26.orchivio.plugin.v1.CompleteConnectRequest.FieldsEntryR\x06fields\x12\x1f\n" +
+	"\vwebhook_url\x18\x04 \x01(\tR\n" +
+	"webhookUrl\x1a8\n" +
 	"\n" +
 	"QueryEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -959,11 +994,13 @@ const file_orchivio_plugin_v1_common_proto_rawDesc = "" +
 	"credential\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1f\n" +
 	"\vexternal_id\x18\x03 \x01(\tR\n" +
-	"externalId\"Z\n" +
+	"externalId\"{\n" +
 	"\x18RefreshCredentialRequest\x12>\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
-	"credential\"S\n" +
+	"credential\x12\x1f\n" +
+	"\vwebhook_url\x18\x02 \x01(\tR\n" +
+	"webhookUrl\"S\n" +
 	"\x11DisconnectRequest\x12>\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +

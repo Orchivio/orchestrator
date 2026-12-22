@@ -36,7 +36,10 @@ type fakeTracker struct {
 	alwaysChanged  bool
 	streamErr      error    // returned at once by StreamEvents when set
 	events         []string // external ids sent on every stream, in order
-	webhooks       bool     // supports_webhooks
+	webhooks       bool     // supports_connection_webhooks
+	appWebhooks    bool     // supports_app_webhooks
+	appAll         bool     // app-wide step 1 accepts any signature
+	appNoID        bool     // app-wide step 1 returns no external_id
 	webhookAll     bool     // HandleWebhook accepts any signature
 	webhookNone    bool     // HandleWebhook rejects every signature
 	statusSeen     atomic.Bool
@@ -51,11 +54,12 @@ func (f *fakeTracker) GetCapabilities(context.Context, *pluginv1.GetCapabilities
 		fieldName = ""
 	}
 	return &pluginv1.Capabilities{
-		ContractVersion:      version,
-		AdapterName:          "fake",
-		SupportsStatusUpdate: true,
-		SupportsWebhooks:     f.webhooks,
-		ConnectFields:        []*pluginv1.ConnectField{{Name: fieldName}},
+		ContractVersion:            version,
+		AdapterName:                "fake",
+		SupportsStatusUpdate:       true,
+		SupportsConnectionWebhooks: f.webhooks,
+		SupportsAppWebhooks:        f.appWebhooks,
+		ConnectFields:              []*pluginv1.ConnectField{{Name: fieldName}},
 	}, nil
 }
 
@@ -312,6 +316,15 @@ func TestUnknownRepoKeepsTheKnownRepoForm(t *testing.T) {
 }
 
 func (f *fakeTracker) HandleWebhook(_ context.Context, req *pluginv1.HandleWebhookRequest) (*pluginv1.TrackerWebhookResponse, error) {
+	if req.GetSecret() == "" && req.GetCredential() == nil { // app-wide, step 1
+		if !f.appAll && req.GetHeaders()["x-app-signature"] != sign("app-secret", req.GetBody()) {
+			return nil, status.Error(codes.Unauthenticated, "invalid signature")
+		}
+		if f.appNoID {
+			return &pluginv1.TrackerWebhookResponse{}, nil
+		}
+		return &pluginv1.TrackerWebhookResponse{ExternalId: "site-1"}, nil
+	}
 	valid := req.GetHeaders()["x-signature"] == sign(req.GetSecret(), req.GetBody())
 	if f.webhookNone || (!valid && !f.webhookAll) {
 		return nil, status.Error(codes.Unauthenticated, "invalid signature")
@@ -393,5 +406,35 @@ func TestRunNotifiesWhenWebhookBodyMissing(t *testing.T) {
 
 	if len(failures) != 0 || len(notes) != 1 || !strings.HasPrefix(notes[0], "SKIP webhook") {
 		t.Fatalf("expected no failures and one webhook note, got %v / %v", failures, notes)
+	}
+}
+
+func TestRunChecksAppWebhook(t *testing.T) {
+	body := []byte(`{"event":"comment"}`)
+	for name, tc := range map[string]struct {
+		fake    *fakeTracker
+		withApp bool
+		want    []string
+	}{
+		"verifying adapter conforms":      {fake: &fakeTracker{appWebhooks: true}, withApp: true, want: []string{}},
+		"accepting any signature":         {fake: &fakeTracker{appWebhooks: true, appAll: true}, withApp: true, want: []string{"app-webhook-invalid"}},
+		"no external id":                  {fake: &fakeTracker{appWebhooks: true, appNoID: true}, withApp: true, want: []string{"app-webhook-valid"}},
+		"no app way, nothing checked":     {fake: &fakeTracker{appAll: true}, withApp: true, want: []string{}},
+		"app way without body is skipped": {fake: &fakeTracker{appWebhooks: true}, withApp: false, want: []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.fake.notFoundCode = codes.NotFound
+			target := trackerTarget(t, tc.fake)
+			if tc.withApp {
+				target.AppWebhookBody = body
+				target.AppWebhookHeaders = map[string]string{"x-app-signature": sign("app-secret", body)}
+			}
+
+			got := checks(Run(context.Background(), target))
+
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("got failures %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

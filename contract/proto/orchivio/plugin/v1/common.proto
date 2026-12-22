@@ -13,12 +13,21 @@ message Capabilities {
   bool supports_status_update = 4;
   bool supports_agent_activity = 5;
   bool supports_session_resume = 6;
-  bool supports_webhooks = 7;
+  bool supports_connection_webhooks = 7; // per-connection way: secret/credential set on HandleWebhook
   repeated ConnectField connect_fields = 8; // empty = OAuth only
   bool supports_review_events = 9;
   bool supports_oauth_connect = 10;
+  bool supports_app_webhooks = 11; // app-wide way: HandleWebhook verified with the adapter's own app secret
 }
 
+// HandleWebhook is called in three ways:
+//  1. per connection: secret, credential and credentials are set.
+//  2. app-wide, step 1: all empty except headers, body and query_token. The
+//     adapter verifies with its app secret. If it cannot build events without
+//     access it sets needs_credential in the response.
+//  3. app-wide, step 2: credential and credentials of the found connection are
+//     set, secret is empty. The adapter verifies again with the app secret
+//     (stateless) and returns the events.
 message HandleWebhookRequest {
   Credential credential = 1;       // empty for app-wide webhooks
   map<string, string> headers = 2; // lower-case names
@@ -64,6 +73,7 @@ message CompleteConnectRequest {
   string redirect_uri = 1;
   map<string, string> query = 2;
   map<string, string> fields = 3; // form instead of query
+  string webhook_url = 4; // <ORCHIVIO_PUBLIC_URL>/hooks/<adapter>; empty if not public https
 }
 
 message CompleteConnectResponse {
@@ -74,6 +84,7 @@ message CompleteConnectResponse {
 
 message RefreshCredentialRequest {
   Credential credential = 1;
+  string webhook_url = 2; // as in CompleteConnectRequest
 }
 
 message DisconnectRequest {

@@ -134,11 +134,12 @@ func (x *StreamEventsRequest) GetPollIntervalSeconds() uint32 {
 }
 
 type TrackerWebhookResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Events        []*TrackerEvent        `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
-	ExternalId    string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Events          []*TrackerEvent        `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	ExternalId      string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	NeedsCredential bool                   `protobuf:"varint,3,opt,name=needs_credential,json=needsCredential,proto3" json:"needs_credential,omitempty"` // app-wide step 1: events need the found connection's credential (step 2)
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TrackerWebhookResponse) Reset() {
@@ -183,6 +184,13 @@ func (x *TrackerWebhookResponse) GetExternalId() string {
 		return x.ExternalId
 	}
 	return ""
+}
+
+func (x *TrackerWebhookResponse) GetNeedsCredential() bool {
+	if x != nil {
+		return x.NeedsCredential
+	}
+	return false
 }
 
 type TrackerEvent struct {
@@ -631,11 +639,12 @@ const file_orchivio_plugin_v1_tracker_proto_rawDesc = "" +
 	"\n" +
 	"credential\x18\x02 \x01(\v2\x1e.orchivio.plugin.v1.CredentialR\n" +
 	"credential\x122\n" +
-	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"s\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"\x9e\x01\n" +
 	"\x16TrackerWebhookResponse\x128\n" +
 	"\x06events\x18\x01 \x03(\v2 .orchivio.plugin.v1.TrackerEventR\x06events\x12\x1f\n" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +
-	"externalId\"\xdd\x02\n" +
+	"externalId\x12)\n" +
+	"\x10needs_credential\x18\x03 \x01(\bR\x0fneedsCredential\"\xdd\x02\n" +
 	"\fTrackerEvent\x12\x1f\n" +
 	"\vexternal_id\x18\x01 \x01(\tR\n" +
 	"externalId\x129\n" +

@@ -78,19 +78,23 @@ var dialOptions []grpc.DialOption
 // ExpectEvent says the adapter's system holds exactly one event for the ticket's
 // project or the repo (an adapter's conformance fake does); it enables the
 // stable-external-id check. WebhookSecret, WebhookBody and WebhookHeaders are a
-// validly signed webhook for the HandleWebhook checks when supports_webhooks is set.
+// validly signed per-connection webhook for the HandleWebhook checks when
+// supports_connection_webhooks is set; AppWebhookBody and AppWebhookHeaders are the same
+// for the app-wide way (supports_app_webhooks), verified with the adapter's app secret.
 // The JSON line an adapter's conformance build prints decodes into a Target.
 type Target struct {
-	Addr, Kind     string
-	Credential     []byte
-	Ticket         string
-	Repo           string
-	Status         string
-	ExpectEvent    bool
-	WebhookSecret  string
-	WebhookBody    []byte
-	WebhookHeaders map[string]string
-	Notify         func(message string) `json:"-"` // optional; receives non-failure notes such as skipped checks
+	Addr, Kind        string
+	Credential        []byte
+	Ticket            string
+	Repo              string
+	Status            string
+	ExpectEvent       bool
+	WebhookSecret     string
+	WebhookBody       []byte
+	WebhookHeaders    map[string]string
+	AppWebhookBody    []byte
+	AppWebhookHeaders map[string]string
+	Notify            func(message string) `json:"-"` // optional; receives non-failure notes such as skipped checks
 }
 
 // Failure is one violated contract rule.
@@ -258,7 +262,7 @@ func (c *collector) expectWebhook(t Target, supported bool, handle func(*pluginv
 	}
 	if t.WebhookBody == nil {
 		if t.Notify != nil {
-			t.Notify("SKIP webhook: supports_webhooks is set but no webhook body was given")
+			t.Notify("SKIP webhook: supports_connection_webhooks is set but no webhook body was given")
 		}
 		return
 	}
@@ -271,6 +275,24 @@ func (c *collector) expectWebhook(t Target, supported bool, handle func(*pluginv
 	req.Body = append(slices.Clone(t.WebhookBody), ' ')
 	req.Secret = t.WebhookSecret + "-forged"
 	c.expectCode("webhook-invalid", handle(req), codes.Unauthenticated)
+}
+
+// expectAppWebhook sends the app-wide webhook with only headers and body: it
+// must be accepted with a non-empty external id. The same body plus one space
+// must be refused with Unauthenticated.
+func (c *collector) expectAppWebhook(t Target, supported bool, handle func(*pluginv1.HandleWebhookRequest) (string, error)) {
+	if !supported || t.AppWebhookBody == nil {
+		return
+	}
+	req := &pluginv1.HandleWebhookRequest{Headers: t.AppWebhookHeaders, Body: t.AppWebhookBody}
+	if id, err := handle(req); err != nil {
+		c.add("app-webhook-valid", "validly signed app-wide webhook refused: %v", err)
+	} else if id == "" {
+		c.add("app-webhook-valid", "app-wide webhook accepted without external_id")
+	}
+	req.Body = append(slices.Clone(t.AppWebhookBody), ' ')
+	_, err := handle(req)
+	c.expectCode("app-webhook-invalid", err, codes.Unauthenticated)
 }
 
 func runTracker(ctx context.Context, client pluginv1.TrackerAdapterClient, t Target) []Failure {
@@ -313,9 +335,13 @@ func runTracker(ctx context.Context, client pluginv1.TrackerAdapterClient, t Tar
 		}
 		return func() error { _, err := stream.Recv(); return err }, nil
 	})
-	c.expectWebhook(t, caps.GetSupportsWebhooks(), func(req *pluginv1.HandleWebhookRequest) error {
+	c.expectWebhook(t, caps.GetSupportsConnectionWebhooks(), func(req *pluginv1.HandleWebhookRequest) error {
 		_, err := client.HandleWebhook(ctx, req)
 		return err
+	})
+	c.expectAppWebhook(t, caps.GetSupportsAppWebhooks(), func(req *pluginv1.HandleWebhookRequest) (string, error) {
+		resp, err := client.HandleWebhook(ctx, req)
+		return resp.GetExternalId(), err
 	})
 	return c
 }
@@ -364,9 +390,13 @@ func runCodeHost(ctx context.Context, client pluginv1.CodeHostAdapterClient, t T
 		}
 		return func() error { _, err := stream.Recv(); return err }, nil
 	})
-	c.expectWebhook(t, caps.GetSupportsWebhooks(), func(req *pluginv1.HandleWebhookRequest) error {
+	c.expectWebhook(t, caps.GetSupportsConnectionWebhooks(), func(req *pluginv1.HandleWebhookRequest) error {
 		_, err := client.HandleWebhook(ctx, req)
 		return err
+	})
+	c.expectAppWebhook(t, caps.GetSupportsAppWebhooks(), func(req *pluginv1.HandleWebhookRequest) (string, error) {
+		resp, err := client.HandleWebhook(ctx, req)
+		return resp.GetExternalId(), err
 	})
 	return c
 }

@@ -65,6 +65,7 @@ message StreamCodeHostEventsRequest {
 message CodeHostWebhookResponse {
   repeated CodeHostEvent events = 1;
   string external_id = 2;
+  bool needs_credential = 3; // app-wide step 1: events need the found connection's credential (step 2)
 }
 
 message CodeHostEvent {

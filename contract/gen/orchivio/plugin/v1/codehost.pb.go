@@ -469,11 +469,12 @@ func (x *StreamCodeHostEventsRequest) GetPollIntervalSeconds() uint32 {
 }
 
 type CodeHostWebhookResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Events        []*CodeHostEvent       `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
-	ExternalId    string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Events          []*CodeHostEvent       `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	ExternalId      string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	NeedsCredential bool                   `protobuf:"varint,3,opt,name=needs_credential,json=needsCredential,proto3" json:"needs_credential,omitempty"` // app-wide step 1: events need the found connection's credential (step 2)
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CodeHostWebhookResponse) Reset() {
@@ -518,6 +519,13 @@ func (x *CodeHostWebhookResponse) GetExternalId() string {
 		return x.ExternalId
 	}
 	return ""
+}
+
+func (x *CodeHostWebhookResponse) GetNeedsCredential() bool {
+	if x != nil {
+		return x.NeedsCredential
+	}
+	return false
 }
 
 type CodeHostEvent struct {
@@ -750,11 +758,12 @@ const file_orchivio_plugin_v1_codehost_proto_rawDesc = "" +
 	"\x1bStreamCodeHostEventsRequest\x12\x14\n" +
 	"\x05repos\x18\x01 \x03(\tR\x05repos\x12@\n" +
 	"\vcredentials\x18\x02 \x03(\v2\x1e.orchivio.plugin.v1.CredentialR\vcredentials\x122\n" +
-	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"u\n" +
+	"\x15poll_interval_seconds\x18\x03 \x01(\rR\x13pollIntervalSeconds\"\xa0\x01\n" +
 	"\x17CodeHostWebhookResponse\x129\n" +
 	"\x06events\x18\x01 \x03(\v2!.orchivio.plugin.v1.CodeHostEventR\x06events\x12\x1f\n" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +
-	"externalId\"\xcb\x02\n" +
+	"externalId\x12)\n" +
+	"\x10needs_credential\x18\x03 \x01(\bR\x0fneedsCredential\"\xcb\x02\n" +
 	"\rCodeHostEvent\x12\x1f\n" +
 	"\vexternal_id\x18\x01 \x01(\tR\n" +
 	"externalId\x12:\n" +
