@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/orchivio/orchestrator/internal/admin"
+	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/secretbox"
 )
 
@@ -39,6 +41,16 @@ type fakeConnector struct {
 	form                  []admin.FormField
 	formErr               error
 	formCalls             int
+	noWebhooks            bool                // WebhookSupport.Connection is false
+	noAppWebhooks         bool                // WebhookSupport.App is false
+	webhookURL            string              // last webhook URL from CompleteConnect or Refresh
+	hookStep1, hookStep2  admin.WebhookResult // HandleWebhook answers without / with a credential
+	hookCalls             []hookCall
+}
+
+type hookCall struct {
+	cred, secret string
+	creds        []string
 }
 
 type checkCall struct {
@@ -54,11 +66,11 @@ func (f *fakeConnector) BeginConnect(_ context.Context, adapter, kind, tenant, r
 	return "https://provider.example/authorize?state=" + state, nil
 }
 
-func (f *fakeConnector) CompleteConnect(_ context.Context, adapter, kind, redirectURI string, query map[string]string) (admin.Completed, error) {
+func (f *fakeConnector) CompleteConnect(_ context.Context, adapter, kind, redirectURI, webhookURL string, query map[string]string) (admin.Completed, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.completeCalls++
-	f.redirect, f.kind = redirectURI, kind
+	f.redirect, f.kind, f.webhookURL = redirectURI, kind, webhookURL
 	return f.completed, f.completeErr
 }
 
@@ -73,7 +85,7 @@ func (f *fakeConnector) CompleteForm(context.Context, string, string, map[string
 	return f.completed, f.formErr
 }
 
-func (f *fakeConnector) Refresh(ctx context.Context, _, _ string, data []byte, _ *time.Time) (admin.Completed, error) {
+func (f *fakeConnector) Refresh(ctx context.Context, _, _ string, data []byte, _ *time.Time, webhookURL string) (admin.Completed, error) {
 	if f.onRefresh != nil {
 		f.onRefresh()
 	}
@@ -84,6 +96,7 @@ func (f *fakeConnector) Refresh(ctx context.Context, _, _ string, data []byte, _
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refreshedWith = append(f.refreshedWith, data)
+	f.webhookURL = webhookURL
 	return f.refreshed, f.refreshErr
 }
 
@@ -115,6 +128,25 @@ func (f *fakeConnector) CheckAccess(ctx context.Context, adapter, kind string, c
 	return denied, f.checkErr
 }
 
+func (f *fakeConnector) WebhookSupport(context.Context, string, string) (admin.WebhookSupport, error) {
+	return admin.WebhookSupport{Connection: !f.noWebhooks, App: !f.noAppWebhooks}, nil
+}
+
+func (f *fakeConnector) HandleWebhook(_ context.Context, _, _ string, cred []byte, creds [][]byte, secret string, _ map[string]string, _ []byte,
+	_ string) (admin.WebhookResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := hookCall{cred: string(cred), secret: secret}
+	for _, c := range creds {
+		call.creds = append(call.creds, string(c))
+	}
+	f.hookCalls = append(f.hookCalls, call)
+	if cred != nil {
+		return f.hookStep2, nil
+	}
+	return f.hookStep1, nil
+}
+
 type connEnv struct {
 	svc   *admin.Service
 	store *memStore
@@ -126,13 +158,20 @@ type connEnv struct {
 
 func newConnEnv(t *testing.T) *connEnv {
 	t.Helper()
+	return newConnEnvAt(t, "http://localhost:8088")
+}
+
+// newConnEnvAt is newConnEnv with ORCHIVIO_PUBLIC_URL publicURL and a jira-cloud adapter.
+func newConnEnvAt(t *testing.T, publicURL string) *connEnv {
+	t.Helper()
 	box, err := secretbox.New(testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := &connEnv{store: newMemStore(), conn: &fakeConnector{}, box: box, now: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC), logs: &bytes.Buffer{}}
-	adapters := map[string]string{"linear": "adapter-linear:7101", "github": "adapter-github:7201", "gitlab": "adapter-gitlab:7301"}
-	e.svc = admin.NewService(e.store, adapters, box, e.conn, "http://localhost:8088", func() time.Time { return e.now }, uuid.New,
+	adapters := map[string]string{"linear": "adapter-linear:7101", "github": "adapter-github:7201", "gitlab": "adapter-gitlab:7301",
+		"jira-cloud": "adapter-jira:7401"}
+	e.svc = admin.NewService(e.store, adapters, box, e.conn, publicURL, func() time.Time { return e.now }, uuid.New,
 		slog.New(slog.NewTextHandler(e.logs, nil)))
 	seed(t, e.svc)
 	return e
@@ -496,5 +535,74 @@ func TestFormConnectRejectsUnknownFieldBeforeAdapter(t *testing.T) {
 	var ve *admin.ValidationError
 	if !errors.As(err, &ve) || ve.Fields[0].Field != "fields.extra" || e.conn.formCalls != 0 {
 		t.Fatal(err, e.conn.formCalls)
+	}
+}
+
+func TestFormConnectNamesFieldTheAdapterRefused(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Required: true}}
+	e.conn.formErr = &admin.RejectedError{Reason: "field token: api scope required"}
+	_, _, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	var ve *admin.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []config.FieldError{{Field: "fields.token", Message: "api scope required"}}; !reflect.DeepEqual(ve.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", ve.Fields, want)
+	}
+}
+
+func TestFormConnectKeepsRefusalOfUnknownFieldGeneric(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Required: true}}
+	e.conn.formErr = &admin.RejectedError{Reason: "field other: nope"}
+	_, _, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	var ve *admin.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []config.FieldError{{Field: "fields", Message: "field other: nope"}}; !reflect.DeepEqual(ve.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", ve.Fields, want)
+	}
+}
+
+// Review focus 5: OAuth for the same target (external_id) as a form
+// connection is a reconnect of that connection, not a duplicate.
+func TestOAuthReconnectReplacesFormConnection(t *testing.T) {
+	e := newConnEnv(t)
+	e.conn.form = []admin.FormField{{Name: "token", Label: "Token", Secret: true, Required: true}}
+	e.conn.completed = admin.Completed{Data: []byte(`{"token":"form-token"}`), Label: "Form", ExternalID: "project:42"}
+	form, created, err := e.svc.FormConnect(ctx, "acme", "github", map[string]string{"token": "t"})
+	if err != nil || !created {
+		t.Fatal(form, created, err)
+	}
+	refresh := e.now.Add(110 * time.Minute)
+
+	if _, err := e.svc.Authorize(ctx, "acme", "github"); err != nil {
+		t.Fatal(err)
+	}
+	e.conn.completed = admin.Completed{Data: []byte(`{"auth":"oauth","access":"a","refresh":"r"}`), RefreshAfter: &refresh, Label: "OAuth", ExternalID: "project:42"}
+	oauth, err := e.svc.Callback(ctx, "github", map[string]string{"code": "c0de", "state": e.conn.state})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := e.svc.ListConnections(ctx, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codeHost []admin.Connection
+	for _, c := range all {
+		if c.Adapter == "github" {
+			codeHost = append(codeHost, c)
+		}
+	}
+	plain, err := e.box.Open(e.store.conns[form.ID].cred.KeyID, e.store.conns[form.ID].cred.Data)
+	if oauth.ID != form.ID || len(codeHost) != 1 || oauth.Label != "OAuth" || oauth.Status != admin.StatusActive ||
+		oauth.RefreshAfter == nil || !oauth.RefreshAfter.Equal(refresh) {
+		t.Fatalf("oauth = %+v; code host connections %+v", oauth, codeHost)
+	}
+	if err != nil || string(plain) != `{"auth":"oauth","access":"a","refresh":"r"}` {
+		t.Fatalf("stored credential %q err %v", plain, err)
 	}
 }

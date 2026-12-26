@@ -104,6 +104,46 @@ func (s *Store) ClaimDueConnections(ctx context.Context, now, leaseUntil time.Ti
 	return splitConnections(rows, err)
 }
 
+func (s *Store) ConnectionByID(ctx context.Context, id uuid.UUID) (admin.Connection, error) {
+	row, err := s.q.GetConnectionByID(ctx, id)
+	if err != nil {
+		return admin.Connection{}, mapNoRows("connection", id.String(), err)
+	}
+	return toConnection(row), nil
+}
+
+func (s *Store) ConnectionByExternalID(ctx context.Context, adapter, externalID string) (admin.Connection, error) {
+	row, err := s.q.GetConnectionByExternalID(ctx, db.GetConnectionByExternalIDParams{Adapter: adapter, ExternalID: externalID})
+	if err != nil {
+		return admin.Connection{}, mapNoRows("connection", adapter+" "+externalID, err)
+	}
+	return toConnection(row), nil
+}
+
+func (s *Store) SetConnectionWebhook(ctx context.Context, tenant string, id uuid.UUID, secret *admin.SealedCredential) error {
+	p := db.SetConnectionWebhookParams{TenantSlug: tenant, ID: id}
+	if secret != nil {
+		p.WebhookKeyID, p.WebhookSecret = secret.KeyID, secret.Data
+	}
+	n, err := s.q.SetConnectionWebhook(ctx, p)
+	if err == nil && n == 0 {
+		return fmt.Errorf("connection %s: %w", id, admin.ErrNotFound)
+	}
+	return err
+}
+
+func (s *Store) ConnectionWebhookSecret(ctx context.Context, id uuid.UUID) (admin.SealedCredential, error) {
+	row, err := s.q.GetConnectionWebhookSecret(ctx, id)
+	if err != nil {
+		return admin.SealedCredential{}, mapNoRows("webhook of connection", id.String(), err)
+	}
+	return admin.SealedCredential{KeyID: row.KeyID, Data: row.Secret}, nil
+}
+
+func (s *Store) TouchConnectionWebhook(ctx context.Context, id uuid.UUID, at time.Time) error {
+	return s.q.TouchConnectionWebhook(ctx, db.TouchConnectionWebhookParams{ID: id, WebhookLastReceivedAt: &at})
+}
+
 func (s *Store) CreateOAuthState(ctx context.Context, hash []byte, tenant, adapter, kind string, expiresAt time.Time) error {
 	return mapWriteErr("oauth state", s.q.CreateOAuthState(ctx, db.CreateOAuthStateParams{Hash: hash,
 		TenantSlug: tenant, Adapter: adapter, Kind: kind, CreatedAt: s.now(), ExpiresAt: expiresAt}))
@@ -130,5 +170,6 @@ func splitConnections(rows []db.Connection, err error) ([]admin.Connection, []ad
 
 func toConnection(c db.Connection) admin.Connection {
 	return admin.Connection{ID: c.ID, TenantSlug: c.TenantSlug, Kind: c.Kind, Adapter: c.Adapter, ExternalID: c.ExternalID,
-		Label: c.Label, Status: c.Status, RefreshAfter: c.RefreshAfter, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC()}
+		Label: c.Label, Status: c.Status, RefreshAfter: c.RefreshAfter, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(),
+		WebhookConfigured: c.WebhookSecret != nil, WebhookLastReceivedAt: c.WebhookLastReceivedAt}
 }

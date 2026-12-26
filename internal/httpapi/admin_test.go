@@ -26,6 +26,7 @@ const (
 type env struct {
 	t     *testing.T
 	st    *memStore
+	svc   *admin.Service
 	h     http.Handler
 	token string
 }
@@ -64,7 +65,7 @@ func newEnvWith(t *testing.T, svc *admin.Service) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, h: httpapi.NewAdmin(svc, slog.New(slog.NewTextHandler(io.Discard, nil))), token: plain}
+	return &env{t: t, svc: svc, h: httpapi.NewAdmin(svc, slog.New(slog.NewTextHandler(io.Discard, nil))), token: plain}
 }
 
 func (e *env) do(method, path, body string, hdr ...string) *httptest.ResponseRecorder {

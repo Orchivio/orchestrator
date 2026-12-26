@@ -32,7 +32,7 @@ openssl rand -base64 32
 ## GitHub-App einrichten
 
 1. GitHub, Settings, Developer settings, GitHub Apps, **New GitHub App**.
-2. Name frei wählen, Homepage-URL beliebig. **Callback URL** und **Setup URL** (unter „Post installation“) beide `http://localhost:8088/oauth/callback/github`. Haken bei **Request user authorization (OAuth) during installation**. **Webhook** deaktivieren (kein Haken bei „Active“), es werden keine Webhooks benötigt.
+2. Name frei wählen, Homepage-URL beliebig. **Callback URL** und **Setup URL** (unter „Post installation“) beide `http://localhost:8088/oauth/callback/github`. Haken bei **Request user authorization (OAuth) during installation**. **Webhook** optional: Haken bei „Active“, **Webhook URL** `<public>/hooks/github`, ein **Secret** setzen und als `GITHUB_WEBHOOK_SECRET` in die `.env`. Ohne Webhook pollt der Adapter.
 3. Repository permissions:
    - Contents: Read and write
    - Pull requests: Read and write
@@ -56,7 +56,7 @@ Die App wird nicht von Hand installiert: Das passiert beim Verbinden (siehe unte
 
 Orchivio läuft in Linear als **App-User** einer OAuth-App: eigener Nutzer, erwähnbar und zuweisbar, kostet keinen Platz. Du brauchst Admin-Rechte im Workspace.
 
-1. Settings, API, **OAuth applications**, neue App anlegen (<https://linear.app/settings/api/applications/new>). Name **Orchivio** (wird zum Anzeigenamen des App-Users). **Redirect URI**: `http://localhost:8088/oauth/callback/linear`. Webhooks aus. „Client credentials“ ist nicht mehr nötig.
+1. Settings, API, **OAuth applications**, neue App anlegen (<https://linear.app/settings/api/applications/new>). Name **Orchivio** (wird zum Anzeigenamen des App-Users). **Redirect URI**: `http://localhost:8088/oauth/callback/linear`. Webhooks optional: URL `<public>/hooks/linear`, das Signing-Secret als `LINEAR_WEBHOOK_SECRET` in die `.env`. „Client credentials“ ist nicht mehr nötig.
 2. Client-ID und Client-Secret kommen als `LINEAR_CLIENT_ID` und `LINEAR_CLIENT_SECRET` in die `.env`.
 3. Den **Team-Key** (z. B. `ORC`) findest du in den Team-Einstellungen. Er gehört als `ORCHIVIO_SEED_TEAM_KEY` in die `.env` (und damit in `trackerKey` des Projekts).
 4. Bedienung: In einem Ticket des Teams `@Orchivio` im Kommentar erwähnen, oder das Ticket an Orchivio delegieren (Zuweisen-Menü, Orchivio auswählen). Nach dem Verbinden erscheint Orchivio als App-User im Workspace.
@@ -131,6 +131,26 @@ Nur Jira und GitLab ohne Linear/GitHub: siehe [Arbeitslaptop](#arbeitslaptop-jir
 `JIRA_URL` (nur Data Center) und `GITLAB_URL` stehen in der `.env`. Container `jira-dc` und `gitlab-ce` sind bewusst nicht Teil des Stacks (große Images); es werden bestehende Instanzen genutzt.
 
 `seed.sh` legt zusätzlich den Mandanten `beta` an (Tracker `jira-cloud`, oder `ORCHIVIO_SEED_JIRA_ADAPTER=jira-dc`; Code-Host `gitlab`), verbindet beide per Formular (`POST /api/v1/tenants/beta/connections/{adapter}/form`, Body `{"fields": {...}}`) und legt das Projekt `demo-jira` mit `statusMap` `{"running":"In Progress","succeeded":"In Review","failed":"To Do"}` an. Das passiert nur, wenn `ORCHIVIO_SEED_JIRA_{TOKEN,KEY}` und `ORCHIVIO_SEED_GITLAB_{PATH,TOKEN,REPO}` gesetzt sind (bei `jira-cloud` zusätzlich `ORCHIVIO_SEED_JIRA_{SITE_URL,EMAIL}`; die Formularfelder richten sich nach dem Adapter, bei `jira-dc` nur `token`). Optional: `ORCHIVIO_SEED_JIRA_JQL` setzt den JQL-Filter der Verbindung; `ORCHIVIO_SEED_JIRA_USER` und `ORCHIVIO_SEED_GITLAB_USER` ergänzen die Rollen um `jira:<user>` bzw. `gitlab:<user>` (am besten die ID als `id:<id>`, z. B. `ORCHIVIO_SEED_GITLAB_USER=id:12345`, siehe oben). Rollen werden nur beim Anlegen des Projekts gesetzt. Schlägt beta fehl, gibt `seed.sh` eine Warnung aus und macht mit `acme` weiter. `acme` (Linear/GitHub) legt `seed.sh` nur an, wenn das Profil `linear-github` aktiv ist; sonst meldet es „Mandant acme übersprungen“. Tokens stehen nur in der `.env` und werden nie ausgegeben.
+
+### OAuth für Jira und GitLab
+
+Neben dem Formular können Mandanten Jira und GitLab per OAuth verbinden (`POST /api/v1/tenants/{t}/connections/{adapter}/authorize`, Rücksprung `/oauth/callback/{adapter}`, wie bei Linear und GitHub). Der Adapter bietet OAuth nur an (`supports_oauth_connect`), wenn die Client-ID gesetzt ist und das Secret über die Secret-Referenz aufgelöst wird; sonst bleibt nur das Formular.
+
+| Adapter | Umgebung im Adapter | App beim Anbieter | Redirect-URI |
+|---|---|---|---|
+| `gitlab` | `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET_REF` | Instanz-/Gruppen-Application, Scope `api` | `http://localhost:8088/oauth/callback/gitlab` |
+| `jira-cloud` | `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET_REF` | Atlassian-OAuth-2.0-(3LO)-App, Scopes `read:jira-work write:jira-work read:jira-user offline_access` | `http://localhost:8088/oauth/callback/jira-cloud` |
+| `jira-dc` | `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET_REF` | Application Link „Incoming“ (OAuth 2.0), Scope `WRITE` | `http://localhost:8088/oauth/callback/jira-dc` |
+
+In `dev/compose.yaml` heißen die Werte in der `.env` `GITLAB_CLIENT_ID`/`GITLAB_CLIENT_SECRET`, `JIRA_CLOUD_CLIENT_ID`/`JIRA_CLOUD_CLIENT_SECRET` und `JIRA_DC_CLIENT_ID`/`JIRA_DC_CLIENT_SECRET`; Compose reicht sie als `*_CLIENT_ID` und `*_CLIENT_SECRET_REF=env://…` an den jeweiligen Adapter weiter.
+
+**Wichtig:** Mit OAuth handelt Orchivio als der Mensch, der zugestimmt hat. Dessen eigene Kommentare und Änderungen ignoriert Orchivio (Schleifenschutz). Die Zustimmung also mit einem technischen Nutzer erteilen, nicht mit dem eigenen Konto.
+
+- GitLab: Die Verbindung heißt `user:<id>` und deckt alle Projekte ab, auf denen der Nutzer mindestens Maintainer ist. Eine Gruppen- oder Projektverbindung per Formular geht für ihre Repos vor.
+- Jira Cloud: Die Zustimmung darf genau eine Site freigeben; bei mehreren endet der Rücksprung mit „mehrere Jira-Sites; bitte per Formular verbinden“. Die Verbindung heißt wie beim Formular nach dem Site-Host; erneutes Verbinden per OAuth ersetzt die Formular-Verbindung (die `cloudId` steht nur im Zugangs-Datensatz, für die API-Adresse).
+- Jira DC: Die Verbindung heißt wie beim Formular nach der `serverId`; erneutes Verbinden per OAuth ersetzt die Formular-Verbindung.
+- Ein endgültig abgelehnter Refresh (`invalid_grant`) setzt die Verbindung auf `needs_reauth`. Fehlt dem Adapter nach einem Neustart die OAuth-Konfiguration, antwortet er `UNAVAILABLE`; die Verbindungen bleiben aktiv.
+- Ändert sich die öffentliche URL des Orchestrators, ändert sich die Redirect-URI: beim Anbieter neu eintragen und erneut zustimmen (Jira DC schickt die gespeicherte `redirect_uri` bei jedem Refresh mit).
 
 `adapter-jira-dc` startet ohne `JIRA_URL` nicht und startet im Profil `jira-gitlab` dann in einer Schleife neu. Wer nur Jira Cloud nutzt, stoppt den Container (`podman compose -f dev/compose.yaml stop adapter-jira-dc`); der Rest des Stacks läuft unabhängig davon.
 
@@ -243,6 +263,20 @@ Für einen Rechner mit nur Jira Data Center und selbst betriebenem GitLab hinter
 
 10. **Test durchgehen:** [Checkliste](#checkliste-je-jira-data-center-jira-cloud-gitlab-cesaas) für Jira Data Center und GitLab abhaken.
 
+## Webhooks im Betrieb
+
+Alle Webhooks gehen über den Orchestrator (`<public>` = `ORCHIVIO_PUBLIC_URL`, über Tunnel oder Reverse-Proxy erreichbar). Kein Adapter ist von außen erreichbar. Es gibt zwei Wege; ein nicht unterstützter Weg antwortet mit 404.
+
+| Weg | URL | Anbieter |
+|---|---|---|
+| App-weit (alle Mandanten) | `<public>/hooks/<adapter>` | Linear (OAuth-App, `LINEAR_WEBHOOK_SECRET`), GitHub (GitHub-App, `GITHUB_WEBHOOK_SECRET`), Jira Cloud |
+| Pro Verbindung | `<public>/hooks/<adapter>/<connectionId>` | Linear, GitHub, Jira Cloud, Jira Data Center, GitLab |
+
+- **Jira Cloud App-weit:** Der Adapter legt die Webhooks nach dem OAuth-Verbinden selbst an (nur bei öffentlichem `https` in `ORCHIVIO_PUBLIC_URL`), verlängert sie vor Ablauf und löscht sie beim Trennen. Das braucht den zusätzlichen Scope `manage:jira-webhook`; bestehende Jira-Cloud-Verbindungen müssen einmal neu zustimmen. Zustellungen sind mit dem Client-Secret der OAuth-App signiert. Atlassian verlangt für die Webhook-URL dieselbe Basis-URL (Host) wie die Redirect-URI der App: `ORCHIVIO_PUBLIC_URL` und die Redirect-URI müssen denselben Host haben, sonst scheitert die Registrierung nur mit einer Warnung im Adapter-Log und es bleibt beim Polling.
+- **Pro Verbindung:** `POST /api/v1/tenants/<t>/connections/<id>/webhook` erzeugt ein Secret und gibt es einmalig zurück. Vergibt der Anbieter das Secret selbst (z. B. Linear-Workspace-Webhook), den Body `{"secret": "…"}` mitschicken; dann gibt die API es nicht zurück.
+- Webhook-URLs brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret-Feld schickt das Secret als `?token=…` in der URL.
+- Auf dem App-weiten Weg wird der `Authorization`-Header an den Adapter weitergereicht (Jira Cloud signiert dort). Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **weder Query-Strings noch den `Authorization`-Header protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
+
 ## Bauen und Veröffentlichen
 
 Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
@@ -272,5 +306,5 @@ Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
 - gRPC ohne TLS und ohne Authentifizierung (Server, Adapter standardmäßig nur an `127.0.0.1` gebunden); mTLS vor entfernten Workern.
 - Keine Kommentare im PR-Review.
 - Kein Resume und keine Snapshots: Jede Antwort startet einen neuen Lauf.
-- Nur Polling, keine Webhooks.
+- Webhooks sind optional; ohne sie pollt jeder Adapter.
 - Die Linear-GraphQL-Formen sind nicht gegen die Live-API verifiziert. Passiert nichts, zuerst die Logs von `adapter-linear` auf GraphQL-Fehler prüfen.

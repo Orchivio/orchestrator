@@ -39,12 +39,22 @@ func TestReloadFailureKeepsLastConfig(t *testing.T) {
 	}
 }
 
-func TestReloadSignalsUpdate(t *testing.T) {
-	s, _ := NewSync(context.Background(), Static{}, time.Hour, slog.Default())
-	_ = s.Reload(context.Background())
-	select {
-	case <-s.Updates():
-	default:
-		t.Fatal("no update signal")
+func TestReloadSignalsEverySubscriber(t *testing.T) {
+	s, err := NewSync(context.Background(), Static{}, time.Hour, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker, codeHost := s.Subscribe(), s.Subscribe()
+
+	if err := s.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, ch := range map[string]<-chan struct{}{"tracker": tracker, "codeHost": codeHost} {
+		select {
+		case <-ch:
+		default:
+			t.Errorf("%s subscriber got no update signal", name)
+		}
 	}
 }

@@ -1,24 +1,69 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
 	"github.com/orchivio/orchestrator/internal/admin"
 )
 
-// connectionDTO never carries the credential.
+// connectionDTO never carries the credential or the webhook secret.
 type connectionDTO struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Adapter   string    `json:"adapter"`
-	Label     string    `json:"label"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+	Adapter   string     `json:"adapter"`
+	Label     string     `json:"label"`
+	Status    string     `json:"status"`
+	CreatedAt time.Time  `json:"createdAt"`
+	Webhook   webhookDTO `json:"webhook"`
+}
+
+type webhookDTO struct {
+	Configured     bool       `json:"configured"`
+	LastReceivedAt *time.Time `json:"lastReceivedAt"`
 }
 
 func connectionOut(c admin.Connection) connectionDTO {
-	return connectionDTO{c.ID.String(), c.Kind, c.Adapter, c.Label, c.Status, c.CreatedAt}
+	return connectionDTO{c.ID.String(), c.Kind, c.Adapter, c.Label, c.Status, c.CreatedAt,
+		webhookDTO{c.WebhookConfigured, c.WebhookLastReceivedAt}}
+}
+
+// enableWebhook answers the only response that ever carries a secret, and
+// only one the orchestrator generated. The body {"secret": ...} is optional.
+func (a *adminAPI) enableWebhook(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Secret string `json:"secret"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeProblem(w, http.StatusBadRequest, "Bad Request", "The request body is not valid JSON for this resource.")
+		return
+	}
+	u, generated, err := a.svc.EnableWebhook(r.Context(), r.PathValue("slug"), id, req.Secret)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	body := map[string]string{"url": u}
+	if generated != "" {
+		body["secret"] = generated
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	a.send(w, http.StatusOK, 0, body)
+}
+
+func (a *adminAPI) disableWebhook(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		a.noContent(w, a.svc.DisableWebhook(r.Context(), r.PathValue("slug"), id))
+	}
 }
 
 func (a *adminAPI) authorize(w http.ResponseWriter, r *http.Request) {

@@ -18,6 +18,10 @@ import (
 const (
 	initialBackoff = time.Second
 	maxBackoff     = 30 * time.Second
+	// slowPollSeconds is the poll interval asked for while webhooks arrive;
+	// webhookFresh is how long one delivery counts as "arriving".
+	slowPollSeconds = 300
+	webhookFresh    = 15 * time.Minute
 )
 
 // Run reads the tracker event stream of every tenant with projects and an
@@ -36,9 +40,26 @@ func Run(ctx context.Context, cfg *config.Sync, reg *Registry,
 type streamKey struct {
 	keys []string
 	cred [sha256.Size]byte
+	poll uint32 // poll_interval_seconds, 0 = adapter default
 }
 
-func (k streamKey) equal(o streamKey) bool { return k.cred == o.cred && slices.Equal(k.keys, o.keys) }
+func (k streamKey) equal(o streamKey) bool {
+	return k.cred == o.cred && k.poll == o.poll && slices.Equal(k.keys, o.keys)
+}
+
+// pollInterval is slowPollSeconds when every connection of a stream received
+// a webhook within webhookFresh, else 0 (adapter default).
+func pollInterval(now time.Time, received ...time.Time) uint32 {
+	if len(received) == 0 {
+		return 0
+	}
+	for _, at := range received {
+		if at.IsZero() || now.Sub(at) >= webhookFresh {
+			return 0
+		}
+	}
+	return slowPollSeconds
+}
 
 type tenantStream struct {
 	key    streamKey
@@ -48,23 +69,27 @@ type tenantStream struct {
 func run(ctx context.Context, cfg *config.Sync, reg *Registry,
 	handle func(ctx context.Context, tenant string, ev *pluginv1.TrackerEvent) error, log *slog.Logger,
 	initial, limit time.Duration) {
-	supervise(ctx, cfg, streamKeys, func(runCtx, ctx context.Context, tenant string, keys []string) (bool, error) {
-		return streamOnce(runCtx, ctx, reg, tenant, keys, handle, log)
+	want := func(c *config.Config) map[string]streamKey { return streamKeys(c, reg.now()) }
+	supervise(ctx, cfg, want, func(runCtx, ctx context.Context, tenant string, key streamKey) (bool, error) {
+		return streamOnce(runCtx, ctx, reg, tenant, key, handle, log)
 	}, "tracker", log, initial, limit)
 }
 
 // streamFunc reads one stream of a tenant until it ends; received reports
 // whether any event arrived. Events are handled with runCtx, the stream
 // itself lives in ctx.
-type streamFunc func(runCtx, ctx context.Context, tenant string, keys []string) (received bool, err error)
+type streamFunc func(runCtx, ctx context.Context, tenant string, key streamKey) (received bool, err error)
 
 // supervise keeps one stream per tenant that want returns, restarting it
 // when its key changes and stopping it when the tenant drops out. It returns
-// on ctx done once all streams have stopped.
+// on ctx done once all streams have stopped. want is evaluated on every
+// config load, so time-based parts of the key (the poll interval) follow the
+// reload interval.
 func supervise(ctx context.Context, cfg *config.Sync, want func(*config.Config) map[string]streamKey,
 	stream streamFunc, kind string, log *slog.Logger, initial, limit time.Duration) {
 	var wg sync.WaitGroup
 	streams := map[string]tenantStream{}
+	updates := cfg.Subscribe()
 	apply := func() {
 		wanted := want(cfg.Current())
 		for tenant, s := range streams {
@@ -79,7 +104,7 @@ func supervise(ctx context.Context, cfg *config.Sync, want func(*config.Config) 
 			}
 			sctx, cancel := context.WithCancel(ctx)
 			streams[tenant] = tenantStream{key: key, cancel: cancel}
-			wg.Go(func() { ingestTenant(ctx, sctx, tenant, key.keys, stream, kind, log, initial, limit) })
+			wg.Go(func() { ingestTenant(ctx, sctx, tenant, key, stream, kind, log, initial, limit) })
 		}
 	}
 	apply()
@@ -88,21 +113,21 @@ func supervise(ctx context.Context, cfg *config.Sync, want func(*config.Config) 
 		case <-ctx.Done():
 			wg.Wait() // streams derive from ctx and are already cancelled
 			return
-		case <-cfg.Updates():
+		case <-updates:
 			apply()
 		}
 	}
 }
 
 // streamKeys maps each tenant with projects and a tracker credential to its
-// sorted tracker keys and credential hash.
-func streamKeys(c *config.Config) map[string]streamKey {
+// sorted tracker keys, credential hash and poll interval at now.
+func streamKeys(c *config.Config, now time.Time) map[string]streamKey {
 	out := map[string]streamKey{}
 	for name, t := range c.Tenants {
 		if len(t.Projects) == 0 || t.TrackerCredential == nil {
 			continue
 		}
-		k := streamKey{cred: sha256.Sum256(t.TrackerCredential)}
+		k := streamKey{cred: sha256.Sum256(t.TrackerCredential), poll: pollInterval(now, t.TrackerWebhookAt)}
 		for _, p := range t.Projects {
 			k.keys = append(k.keys, p.TrackerKey)
 		}
@@ -114,11 +139,11 @@ func streamKeys(c *config.Config) map[string]streamKey {
 
 // ingestTenant reconnects until ctx (the stream's) ends. Events are handled
 // with runCtx, so a key change that cancels ctx never aborts a half-handled event.
-func ingestTenant(runCtx, ctx context.Context, tenant string, keys []string, stream streamFunc, kind string,
+func ingestTenant(runCtx, ctx context.Context, tenant string, key streamKey, stream streamFunc, kind string,
 	log *slog.Logger, initial, limit time.Duration) {
 	backoff := initial
 	for ctx.Err() == nil {
-		received, err := stream(runCtx, ctx, tenant, keys)
+		received, err := stream(runCtx, ctx, tenant, key)
 		if received {
 			backoff = initial
 		}
@@ -137,13 +162,13 @@ func ingestTenant(runCtx, ctx context.Context, tenant string, keys []string, str
 
 // streamOnce reads one stream until it ends; received reports whether any
 // event arrived.
-func streamOnce(runCtx, ctx context.Context, reg *Registry, tenant string, keys []string,
+func streamOnce(runCtx, ctx context.Context, reg *Registry, tenant string, key streamKey,
 	handle func(ctx context.Context, tenant string, ev *pluginv1.TrackerEvent) error, log *slog.Logger) (received bool, err error) {
 	c, cred, id, err := reg.trackerClient(ctx, tenant)
 	if err != nil {
 		return false, err
 	}
-	stream, err := c.StreamEvents(ctx, &pluginv1.StreamEventsRequest{ProjectKeys: keys, Credential: cred})
+	stream, err := c.StreamEvents(ctx, &pluginv1.StreamEventsRequest{ProjectKeys: key.keys, Credential: cred, PollIntervalSeconds: key.poll})
 	if err != nil {
 		return false, reg.rejected(ctx, tenant, []uuid.UUID{id}, err)
 	}

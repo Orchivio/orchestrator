@@ -76,7 +76,7 @@ func TestReviewWithoutMentionIgnoredByDefault(t *testing.T) {
 }
 
 func TestReviewAnyTriggerWithoutMention(t *testing.T) {
-	f := newFixtureWith(t, reviewRepo, func(p *config.Project) { p.ReviewTrigger = config.ReviewTriggerAny })
+	f := newFixtureWith(t, reviewRepo, func(p *config.Project) { p.ReviewTrigger = config.TriggerAny })
 	first := finishedTask(t, f, "acme")
 
 	handleReview(t, f, "acme", review("r1", first.Branch, false, tasker()))
@@ -102,7 +102,7 @@ func TestReviewWithoutRolePostsNotice(t *testing.T) {
 }
 
 func TestReviewAnyTriggerWithoutRoleOrMentionPostsNoNotice(t *testing.T) {
-	f := newFixtureWith(t, reviewRepo, func(p *config.Project) { p.ReviewTrigger = config.ReviewTriggerAny })
+	f := newFixtureWith(t, reviewRepo, func(p *config.Project) { p.ReviewTrigger = config.TriggerAny })
 	first := finishedTask(t, f, "acme")
 	inputs := len(f.s.inputs)
 

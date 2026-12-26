@@ -50,7 +50,7 @@ func (s *Service) refreshOne(ctx context.Context, c Connection, sealed SealedCre
 		return false
 	}
 	callCtx, cancel := context.WithTimeout(ctx, s.refreshTimeout)
-	done, err := s.connector.Refresh(callCtx, c.Adapter, c.Kind, plain, c.RefreshAfter)
+	done, err := s.connector.Refresh(callCtx, c.Adapter, c.Kind, plain, c.RefreshAfter, s.appWebhookURL(c.Adapter))
 	cancel()
 	if errors.Is(err, ErrCredentialRejected) {
 		s.log.Warn("connection needs re-authorization", "connection", c.ID, "tenant", c.TenantSlug, "adapter", c.Adapter, "error", err)
@@ -87,23 +87,23 @@ func (s *Service) MarkNeedsReauth(ctx context.Context, tenant string, connection
 	if err != nil {
 		return err
 	}
-	s.log.Warn("connection credential rejected by adapter, needs re-authorization", "connection", c.ID, "tenant", tenant, "adapter", c.Adapter)
 	if s.stored(ctx, c, sealed, c.RefreshAfter, StatusNeedsReauth) {
+		s.log.Warn("connection credential rejected by adapter, needs re-authorization", "connection", c.ID, "tenant", tenant, "adapter", c.Adapter)
 		s.changed(ctx)
 	}
 	return nil
 }
 
-// stored writes the refresh result unless c changed since its claim (e.g. a
-// reconnect stored a newer credential); it reports whether it wrote.
+// stored writes the credential and status unless c changed since it was read
+// (e.g. a reconnect stored a newer credential); it reports whether it wrote.
 func (s *Service) stored(ctx context.Context, c Connection, cred SealedCredential, refreshAfter *time.Time, status string) bool {
 	ok, err := s.store.UpdateConnectionCredentialIf(ctx, c.ID, c.UpdatedAt, cred, refreshAfter, status)
 	if err != nil {
-		s.log.Error("storing refreshed connection failed", "connection", c.ID, "tenant", c.TenantSlug, "error", err)
+		s.log.Error("storing connection failed", "connection", c.ID, "tenant", c.TenantSlug, "error", err)
 		return false
 	}
 	if !ok {
-		s.log.Info("connection changed during refresh, result dropped", "connection", c.ID)
+		s.log.Info("connection changed since read, update dropped", "connection", c.ID)
 	}
 	return ok
 }

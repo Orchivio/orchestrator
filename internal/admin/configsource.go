@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/orchivio/orchestrator/internal/config"
 )
@@ -55,11 +56,16 @@ func (s *Service) loadCredentials(ctx context.Context, tenants []Tenant, cfg *co
 			continue
 		}
 		ct := cfg.Tenants[c.TenantSlug]
+		var webhookAt time.Time
+		if c.WebhookLastReceivedAt != nil {
+			webhookAt = *c.WebhookLastReceivedAt
+		}
 		if c.Kind == KindTracker {
-			ct.TrackerCredential, ct.TrackerConnectionID = plain, c.ID
+			ct.TrackerCredential, ct.TrackerConnectionID, ct.TrackerWebhookAt = plain, c.ID, webhookAt
 		} else {
 			ct.CodeHostCredentials = append(ct.CodeHostCredentials, plain)
 			ct.CodeHostConnectionIDs = append(ct.CodeHostConnectionIDs, c.ID)
+			ct.CodeHostWebhookAt = append(ct.CodeHostWebhookAt, webhookAt)
 		}
 		cfg.Tenants[c.TenantSlug] = ct
 	}

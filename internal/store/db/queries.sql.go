@@ -14,7 +14,7 @@ import (
 )
 
 const activeRun = `-- name: ActiveRun :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs
 WHERE conversation_id = $1
   AND state IN ('classifying', 'queued', 'running', 'pushing', 'waiting_for_input')
 ORDER BY created_at DESC, id LIMIT 1
@@ -42,6 +42,7 @@ func (q *Queries) ActiveRun(ctx context.Context, conversationID uuid.UUID) (Run,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -103,13 +104,140 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) error 
 	return err
 }
 
+const cancelExpired = `-- name: CancelExpired :many
+UPDATE runs SET state = 'cancelled', updated_at = $1
+WHERE state = 'running' AND cancel_requested AND lease_until < $1
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
+`
+
+func (q *Queries) CancelExpired(ctx context.Context, updatedAt time.Time) ([]Run, error) {
+	rows, err := q.db.Query(ctx, cancelExpired, updatedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Run
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ConversationID,
+			&i.Project,
+			&i.TicketRef,
+			&i.Kind,
+			&i.State,
+			&i.Repos,
+			&i.Branch,
+			&i.Prompt,
+			&i.Result,
+			&i.PrUrls,
+			&i.SessionID,
+			&i.LeaseOwner,
+			&i.LeaseUntil,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ProjectID,
+			&i.CancelRequested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cancelFlagged = `-- name: CancelFlagged :one
+UPDATE runs SET state = 'cancelled', updated_at = $2
+WHERE id = $1 AND cancel_requested AND state IN ('running', 'pushing')
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
+`
+
+type CancelFlaggedParams struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// Only one caller (worker completion or lease sweep) wins and finishes the run.
+func (q *Queries) CancelFlagged(ctx context.Context, arg CancelFlaggedParams) (Run, error) {
+	row := q.db.QueryRow(ctx, cancelFlagged, arg.ID, arg.UpdatedAt)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ConversationID,
+		&i.Project,
+		&i.TicketRef,
+		&i.Kind,
+		&i.State,
+		&i.Repos,
+		&i.Branch,
+		&i.Prompt,
+		&i.Result,
+		&i.PrUrls,
+		&i.SessionID,
+		&i.LeaseOwner,
+		&i.LeaseUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.CancelRequested,
+	)
+	return i, err
+}
+
+const cancelRun = `-- name: CancelRun :one
+UPDATE runs SET state = CASE WHEN state = 'running' THEN state ELSE 'cancelled' END,
+                cancel_requested = state = 'running', updated_at = $2
+WHERE id = $1 AND state IN ('classifying', 'queued', 'waiting_for_input', 'running')
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
+`
+
+type CancelRunParams struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// running only gets the flag (the worker stops it); other active states end now.
+// pushing is past the point of no return: the finished run wins.
+// SET expressions see the old row, so cancel_requested is computed from the old state.
+func (q *Queries) CancelRun(ctx context.Context, arg CancelRunParams) (Run, error) {
+	row := q.db.QueryRow(ctx, cancelRun, arg.ID, arg.UpdatedAt)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ConversationID,
+		&i.Project,
+		&i.TicketRef,
+		&i.Kind,
+		&i.State,
+		&i.Repos,
+		&i.Branch,
+		&i.Prompt,
+		&i.Result,
+		&i.PrUrls,
+		&i.SessionID,
+		&i.LeaseOwner,
+		&i.LeaseUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.CancelRequested,
+	)
+	return i, err
+}
+
 const claimDueConnections = `-- name: ClaimDueConnections :many
 UPDATE connections SET refresh_after = $1::timestamptz
 WHERE id IN (
     SELECT c.id FROM connections c
     WHERE c.deleted_at IS NULL AND c.status = 'active' AND c.refresh_after <= $2::timestamptz
     ORDER BY c.refresh_after FOR UPDATE SKIP LOCKED)
-RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at
+RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at
 `
 
 type ClaimDueConnectionsParams struct {
@@ -140,6 +268,9 @@ func (q *Queries) ClaimDueConnections(ctx context.Context, arg ClaimDueConnectio
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.WebhookSecret,
+			&i.WebhookKeyID,
+			&i.WebhookLastReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -653,7 +784,7 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 }
 
 const findTaskRunByBranch = `-- name: FindTaskRunByBranch :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs
 WHERE tenant_id = $1 AND branch = $2 AND kind = 'task' AND repos @> jsonb_build_array($3::text)
 ORDER BY created_at DESC, id LIMIT 1
 `
@@ -686,12 +817,13 @@ func (q *Queries) FindTaskRunByBranch(ctx context.Context, arg FindTaskRunByBran
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
 
 const getConnection = `-- name: GetConnection :one
-SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at FROM connections WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL
 `
 
 type GetConnectionParams struct {
@@ -716,6 +848,70 @@ func (q *Queries) GetConnection(ctx context.Context, arg GetConnectionParams) (C
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
+	)
+	return i, err
+}
+
+const getConnectionByExternalID = `-- name: GetConnectionByExternalID :one
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE adapter = $1 AND external_id = $2 AND deleted_at IS NULL
+`
+
+type GetConnectionByExternalIDParams struct {
+	Adapter    string
+	ExternalID string
+}
+
+func (q *Queries) GetConnectionByExternalID(ctx context.Context, arg GetConnectionByExternalIDParams) (Connection, error) {
+	row := q.db.QueryRow(ctx, getConnectionByExternalID, arg.Adapter, arg.ExternalID)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.TenantSlug,
+		&i.Kind,
+		&i.Adapter,
+		&i.ExternalID,
+		&i.Label,
+		&i.Status,
+		&i.KeyID,
+		&i.Credential,
+		&i.RefreshAfter,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
+	)
+	return i, err
+}
+
+const getConnectionByID = `-- name: GetConnectionByID :one
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetConnectionByID(ctx context.Context, id uuid.UUID) (Connection, error) {
+	row := q.db.QueryRow(ctx, getConnectionByID, id)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.TenantSlug,
+		&i.Kind,
+		&i.Adapter,
+		&i.ExternalID,
+		&i.Label,
+		&i.Status,
+		&i.KeyID,
+		&i.Credential,
+		&i.RefreshAfter,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
 	)
 	return i, err
 }
@@ -733,6 +929,23 @@ func (q *Queries) GetConnectionCredential(ctx context.Context, id uuid.UUID) (Ge
 	row := q.db.QueryRow(ctx, getConnectionCredential, id)
 	var i GetConnectionCredentialRow
 	err := row.Scan(&i.KeyID, &i.Credential)
+	return i, err
+}
+
+const getConnectionWebhookSecret = `-- name: GetConnectionWebhookSecret :one
+SELECT webhook_key_id AS key_id, webhook_secret::bytea AS secret FROM connections
+WHERE id = $1 AND deleted_at IS NULL AND webhook_secret IS NOT NULL
+`
+
+type GetConnectionWebhookSecretRow struct {
+	KeyID  string
+	Secret []byte
+}
+
+func (q *Queries) GetConnectionWebhookSecret(ctx context.Context, id uuid.UUID) (GetConnectionWebhookSecretRow, error) {
+	row := q.db.QueryRow(ctx, getConnectionWebhookSecret, id)
+	var i GetConnectionWebhookSecretRow
+	err := row.Scan(&i.KeyID, &i.Secret)
 	return i, err
 }
 
@@ -810,7 +1023,7 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs WHERE id = $1
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs WHERE id = $1
 `
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
@@ -835,6 +1048,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -885,7 +1099,7 @@ func (q *Queries) IssuedCredentialIDs(ctx context.Context, runID uuid.UUID) ([]s
 }
 
 const lastRun = `-- name: LastRun :one
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs WHERE conversation_id = $1 ORDER BY created_at DESC, id LIMIT 1
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs WHERE conversation_id = $1 ORDER BY created_at DESC, id LIMIT 1
 `
 
 func (q *Queries) LastRun(ctx context.Context, conversationID uuid.UUID) (Run, error) {
@@ -910,6 +1124,7 @@ func (q *Queries) LastRun(ctx context.Context, conversationID uuid.UUID) (Run, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
@@ -930,9 +1145,9 @@ func (q *Queries) LastTrackerExternalID(ctx context.Context, tenantSlug string) 
 const leaseNext = `-- name: LeaseNext :one
 UPDATE runs SET state='running', lease_owner=$1, lease_until=$2, updated_at=$3
 WHERE id = (SELECT id FROM runs
-            WHERE state='queued' OR (state='running' AND lease_until < $3)
+            WHERE state='queued' OR (state='running' AND lease_until < $3 AND NOT cancel_requested)
             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
-RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id
+RETURNING id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested
 `
 
 type LeaseNextParams struct {
@@ -964,12 +1179,13 @@ func (q *Queries) LeaseNext(ctx context.Context, arg LeaseNextParams) (Run, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.CancelRequested,
 	)
 	return i, err
 }
 
 const listAllActiveConnections = `-- name: ListAllActiveConnections :many
-SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at FROM connections WHERE deleted_at IS NULL AND status = 'active' ORDER BY created_at, id
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE deleted_at IS NULL AND status = 'active' ORDER BY created_at, id
 `
 
 func (q *Queries) ListAllActiveConnections(ctx context.Context) ([]Connection, error) {
@@ -995,6 +1211,9 @@ func (q *Queries) ListAllActiveConnections(ctx context.Context) ([]Connection, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.WebhookSecret,
+			&i.WebhookKeyID,
+			&i.WebhookLastReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1007,7 +1226,7 @@ func (q *Queries) ListAllActiveConnections(ctx context.Context) ([]Connection, e
 }
 
 const listConnections = `-- name: ListConnections :many
-SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at FROM connections WHERE tenant_slug = $1 AND deleted_at IS NULL ORDER BY created_at, id
+SELECT id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at FROM connections WHERE tenant_slug = $1 AND deleted_at IS NULL ORDER BY created_at, id
 `
 
 func (q *Queries) ListConnections(ctx context.Context, tenantSlug string) ([]Connection, error) {
@@ -1033,6 +1252,9 @@ func (q *Queries) ListConnections(ctx context.Context, tenantSlug string) ([]Con
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.WebhookSecret,
+			&i.WebhookKeyID,
+			&i.WebhookLastReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1076,7 +1298,7 @@ func (q *Queries) ListEvents(ctx context.Context, runID uuid.UUID) ([]Event, err
 }
 
 const listFinishedRuns = `-- name: ListFinishedRuns :many
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs WHERE conversation_id = $1 AND result <> ''
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs WHERE conversation_id = $1 AND result <> ''
   AND state IN ('succeeded', 'failed', 'cancelled') ORDER BY created_at, id
 `
 
@@ -1109,6 +1331,7 @@ func (q *Queries) ListFinishedRuns(ctx context.Context, conversationID uuid.UUID
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.CancelRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1192,7 +1415,7 @@ func (q *Queries) ListProfiles(ctx context.Context, tenantSlug string) ([]Profil
 }
 
 const listProjectRuns = `-- name: ListProjectRuns :many
-SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id FROM runs
+SELECT id, tenant_id, conversation_id, project, ticket_ref, kind, state, repos, branch, prompt, result, pr_urls, session_id, lease_owner, lease_until, created_at, updated_at, project_id, cancel_requested FROM runs
 WHERE tenant_id = $1 AND project_id = $2
   AND ($3::text = '' OR ticket_ref = $3)
   AND ($4::text = '' OR state = $4)
@@ -1249,6 +1472,7 @@ func (q *Queries) ListProjectRuns(ctx context.Context, arg ListProjectRunsParams
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.CancelRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1463,7 +1687,7 @@ ON CONFLICT (adapter, external_id) WHERE deleted_at IS NULL DO UPDATE
 SET label = EXCLUDED.label, status = EXCLUDED.status, key_id = EXCLUDED.key_id, credential = EXCLUDED.credential,
     refresh_after = EXCLUDED.refresh_after, updated_at = EXCLUDED.updated_at
 WHERE connections.tenant_slug = EXCLUDED.tenant_slug
-RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at
+RETURNING id, tenant_slug, kind, adapter, external_id, label, status, key_id, credential, refresh_after, created_at, updated_at, deleted_at, webhook_secret, webhook_key_id, webhook_last_received_at
 `
 
 type SaveConnectionParams struct {
@@ -1510,8 +1734,37 @@ func (q *Queries) SaveConnection(ctx context.Context, arg SaveConnectionParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.WebhookSecret,
+		&i.WebhookKeyID,
+		&i.WebhookLastReceivedAt,
 	)
 	return i, err
+}
+
+const setConnectionWebhook = `-- name: SetConnectionWebhook :execrows
+UPDATE connections SET webhook_key_id = $3, webhook_secret = $4, webhook_last_received_at = NULL
+WHERE tenant_slug = $1 AND id = $2 AND deleted_at IS NULL
+`
+
+type SetConnectionWebhookParams struct {
+	TenantSlug    string
+	ID            uuid.UUID
+	WebhookKeyID  string
+	WebhookSecret []byte
+}
+
+// A NULL secret (key id empty) disables the webhook; any change forgets the last receipt.
+func (q *Queries) SetConnectionWebhook(ctx context.Context, arg SetConnectionWebhookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setConnectionWebhook,
+		arg.TenantSlug,
+		arg.ID,
+		arg.WebhookKeyID,
+		arg.WebhookSecret,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const tokenByHash = `-- name: TokenByHash :one
@@ -1534,6 +1787,20 @@ func (q *Queries) TokenByHash(ctx context.Context, hash []byte) (Token, error) {
 		&i.RevokedAt,
 	)
 	return i, err
+}
+
+const touchConnectionWebhook = `-- name: TouchConnectionWebhook :exec
+UPDATE connections SET webhook_last_received_at = $2 WHERE id = $1 AND deleted_at IS NULL
+`
+
+type TouchConnectionWebhookParams struct {
+	ID                    uuid.UUID
+	WebhookLastReceivedAt *time.Time
+}
+
+func (q *Queries) TouchConnectionWebhook(ctx context.Context, arg TouchConnectionWebhookParams) error {
+	_, err := q.db.Exec(ctx, touchConnectionWebhook, arg.ID, arg.WebhookLastReceivedAt)
+	return err
 }
 
 const updateConnectionCredentialIf = `-- name: UpdateConnectionCredentialIf :execrows
@@ -1682,6 +1949,49 @@ type UpdateRunParams struct {
 
 func (q *Queries) UpdateRun(ctx context.Context, arg UpdateRunParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateRun,
+		arg.ID,
+		arg.State,
+		arg.Repos,
+		arg.Branch,
+		arg.Prompt,
+		arg.Result,
+		arg.PrUrls,
+		arg.SessionID,
+		arg.LeaseOwner,
+		arg.LeaseUntil,
+		arg.UpdatedAt,
+		arg.Kind,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateRunUnlessCancelled = `-- name: UpdateRunUnlessCancelled :execrows
+UPDATE runs SET state = $2, repos = $3, branch = $4, prompt = $5, result = $6, pr_urls = $7,
+                session_id = $8, lease_owner = $9, lease_until = $10, updated_at = $11, kind = $12
+WHERE id = $1 AND NOT cancel_requested
+`
+
+type UpdateRunUnlessCancelledParams struct {
+	ID         uuid.UUID
+	State      string
+	Repos      []byte
+	Branch     string
+	Prompt     string
+	Result     string
+	PrUrls     []byte
+	SessionID  string
+	LeaseOwner string
+	LeaseUntil *time.Time
+	UpdatedAt  time.Time
+	Kind       string
+}
+
+// The worker's outcome loses against a cancel request that arrived meanwhile.
+func (q *Queries) UpdateRunUnlessCancelled(ctx context.Context, arg UpdateRunUnlessCancelledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateRunUnlessCancelled,
 		arg.ID,
 		arg.State,
 		arg.Repos,

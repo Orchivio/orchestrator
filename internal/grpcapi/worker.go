@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/orchivio/orchestrator/internal/orchestrator"
@@ -16,16 +17,24 @@ import (
 	workerv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/worker/v1"
 )
 
-const contractVersion = "worker.v1"
+const (
+	contractVersion = "worker.v1"
+	// defaultCancelPoll is how often an open ReportEvents stream looks for a
+	// cancel request while the worker sends nothing.
+	defaultCancelPoll = 2 * time.Second
+)
 
 // Worker implements workerv1.WorkerServiceServer.
 type Worker struct {
 	workerv1.UnimplementedWorkerServiceServer
-	orch *orchestrator.Orchestrator
+	orch       *orchestrator.Orchestrator
+	cancelPoll time.Duration
 }
 
 // NewWorker returns the worker API backed by orch.
-func NewWorker(orch *orchestrator.Orchestrator) *Worker { return &Worker{orch: orch} }
+func NewWorker(orch *orchestrator.Orchestrator) *Worker {
+	return &Worker{orch: orch, cancelPoll: defaultCancelPoll}
+}
 
 func (w *Worker) Register(_ context.Context, req *workerv1.RegisterRequest) (*workerv1.RegisterResponse, error) {
 	if err := requireWorker(req.GetWorkerId()); err != nil {
@@ -49,32 +58,81 @@ func (w *Worker) LeaseRun(ctx context.Context, req *workerv1.LeaseRunRequest) (*
 	return &workerv1.LeaseRunResponse{Run: a}, nil
 }
 
+// ReportEvents stores the worker's events. When the run is to stop, it ends
+// the stream with CANCELLED: on the next event, or within cancelPoll while the
+// worker is silent. Recv runs in its own goroutine so the poll can interrupt it;
+// returning cancels the stream context, which ends that Recv.
 func (w *Worker) ReportEvents(stream workerv1.WorkerService_ReportEventsServer) error {
+	ctx := stream.Context()
+	reqs := make(chan *workerv1.ReportEventsRequest)
+	recvErr := make(chan error, 1)
+	go func() {
+		for {
+			req, err := stream.Recv()
+			if err != nil {
+				recvErr <- err
+				return
+			}
+			select {
+			case reqs <- req:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	poll := time.NewTicker(w.cancelPoll)
+	defer poll.Stop()
+	var last *workerv1.ReportEventsRequest // the stream's run, once known
 	for {
-		req, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return stream.SendAndClose(&workerv1.ReportEventsResponse{})
-		}
-		if err != nil {
+		select {
+		case err := <-recvErr:
+			if errors.Is(err, io.EOF) {
+				return stream.SendAndClose(&workerv1.ReportEventsResponse{})
+			}
 			return err
-		}
-		if err := requireWorker(req.GetWorkerId()); err != nil {
-			return err
-		}
-		runID, err := uuid.Parse(req.GetRunId())
-		if err != nil {
-			return status.Errorf(codes.InvalidArgument, "run id: %v", err)
-		}
-		err = w.orch.RecordEvent(stream.Context(), req.GetWorkerId(), runID, req.GetEvent())
-		if errors.Is(err, orchestrator.ErrInvalidEvent) {
-			// one bad event must not drop the rest of the run's events
-			slog.Warn("skipping invalid event", "worker", req.GetWorkerId(), "run", runID, "error", err)
-			continue
-		}
-		if err != nil {
-			return toStatus(err)
+		case req := <-reqs:
+			if err := w.recordEvent(ctx, req); err != nil {
+				return err
+			}
+			last = req
+		case <-poll.C:
+			if last == nil {
+				continue
+			}
+			runID, _ := uuid.Parse(last.GetRunId()) // recordEvent accepted it
+			if err := w.orch.CheckRun(ctx, last.GetWorkerId(), runID); err != nil {
+				return streamStatus(err)
+			}
 		}
 	}
+}
+
+func (w *Worker) recordEvent(ctx context.Context, req *workerv1.ReportEventsRequest) error {
+	if err := requireWorker(req.GetWorkerId()); err != nil {
+		return err
+	}
+	runID, err := uuid.Parse(req.GetRunId())
+	if err != nil {
+		return status.Errorf(codes.InvalidArgument, "run id: %v", err)
+	}
+	err = w.orch.RecordEvent(ctx, req.GetWorkerId(), runID, req.GetEvent())
+	if errors.Is(err, orchestrator.ErrInvalidEvent) {
+		// one bad event must not drop the rest of the run's events
+		slog.Warn("skipping invalid event", "worker", req.GetWorkerId(), "run", runID, "error", err)
+		return nil
+	}
+	if err != nil {
+		return streamStatus(err)
+	}
+	return nil
+}
+
+// streamStatus is toStatus, except that a cancel request ends the stream with CANCELLED.
+func streamStatus(err error) error {
+	if errors.Is(err, orchestrator.ErrCancelRequested) {
+		return status.Error(codes.Canceled, err.Error())
+	}
+	return toStatus(err)
 }
 
 func (w *Worker) GetRepoCredentials(ctx context.Context, req *workerv1.GetRepoCredentialsRequest) (*pluginv1.RepoCredentials, error) {
@@ -112,6 +170,8 @@ func toStatus(err error) error {
 		return status.Error(codes.PermissionDenied, err.Error())
 	case errors.Is(err, orchestrator.ErrInvalidOutcome), errors.Is(err, orchestrator.ErrInvalidEvent):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, orchestrator.ErrCancelRequested):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		slog.Error("worker api error", "error", err)
 		return status.Error(codes.Internal, "internal error")

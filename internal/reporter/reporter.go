@@ -33,7 +33,7 @@ func (r *Reporter) Milestone(ctx context.Context, run router.Run, milestone, tex
 	if !ok || !slices.Contains(project.Milestones, milestone) {
 		return nil
 	}
-	body := redact.String(text) + "\n\nRun-ID: `" + run.ID.String() + "`"
+	body := redact.String(text) + router.RunIDSuffix(run.ID)
 	return r.post(ctx, run.Tenant, run.TicketRef, body)
 }
 

@@ -154,6 +154,26 @@ type rejectedCall struct {
 	id     uuid.UUID
 }
 
+// hookCall returns the hook call recorded on ch; the hook runs before the
+// adapter call returns, so a missing call fails at once instead of hanging.
+func hookCall(t *testing.T, ch chan rejectedCall) rejectedCall {
+	t.Helper()
+	select {
+	case c := <-ch:
+		return c
+	default:
+		t.Fatal("rejected hook did not run")
+		return rejectedCall{}
+	}
+}
+
+func TestAdapterNameRejectsUnknownKind(t *testing.T) {
+	reg, _ := rejectEnv(t, codes.OK, nil)
+	if _, err := reg.AdapterName(context.Background(), "acme", "chat"); err == nil {
+		t.Fatal("unknown kind must fail, not fall back to the tracker")
+	}
+}
+
 // rejectEnv is a registry over a tracker answering code; hook calls land in rejected.
 func rejectEnv(t *testing.T, code codes.Code, mutate func(*config.Tenant)) (*Registry, chan rejectedCall) {
 	t.Helper()
@@ -211,7 +231,7 @@ func TestUnauthenticatedTrackerCallMarksNeedsReauth(t *testing.T) {
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("err = %v, want the adapter's Unauthenticated", err)
 	}
-	if got := <-rejected; got != (rejectedCall{"acme", want}) {
+	if got := hookCall(t, rejected); got != (rejectedCall{"acme", want}) {
 		t.Fatalf("hook = %+v, want acme/%s", got, want)
 	}
 }
@@ -221,12 +241,12 @@ func TestUnauthenticatedStreamMarksNeedsReauth(t *testing.T) {
 	want := reg.cfg.Current().Tenants["acme"].TrackerConnectionID
 	handle := func(context.Context, string, *pluginv1.TrackerEvent) error { return nil }
 
-	_, err := streamOnce(context.Background(), context.Background(), reg, "acme", []string{"ORC"}, handle, reg.log)
+	_, err := streamOnce(context.Background(), context.Background(), reg, "acme", streamKey{keys: []string{"ORC"}}, handle, reg.log)
 
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("err = %v", err)
 	}
-	if got := <-rejected; got.id != want {
+	if got := hookCall(t, rejected); got.id != want {
 		t.Fatalf("hook id = %s, want %s", got.id, want)
 	}
 }
@@ -250,7 +270,7 @@ func TestUnauthenticatedCodeHostCallMarksOnlyWithSingleCredential(t *testing.T) 
 	if _, err := reg.CodeHost().IssueRepoCredentials(context.Background(), "acme", []string{"o/x"}, false); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("err = %v", err)
 	}
-	if got := <-rejected; got.id != want {
+	if got := hookCall(t, rejected); got.id != want {
 		t.Fatalf("hook id = %s, want %s", got.id, want)
 	}
 
@@ -343,7 +363,7 @@ func TestSetStatusUnauthenticatedMarksConnection(t *testing.T) {
 	if err := reg.Tracker().SetStatus(context.Background(), "acme", "ORC-1", "In Review"); err == nil {
 		t.Fatal("want error")
 	}
-	if r := <-rejected; r.tenant != "acme" {
+	if r := hookCall(t, rejected); r.tenant != "acme" {
 		t.Fatalf("rejected = %v", r)
 	}
 }
@@ -360,7 +380,13 @@ func TestRejectedHookRunsDetachedWithDeadline(t *testing.T) {
 
 	_, _ = reg.Tracker().GetTicket(ctx, "acme", "ORC-1")
 
-	if !<-bounded {
+	var ok bool
+	select {
+	case ok = <-bounded:
+	default:
+		t.Fatal("hook did not run")
+	}
+	if !ok {
 		t.Fatal("hook context must carry a deadline and be live")
 	}
 }

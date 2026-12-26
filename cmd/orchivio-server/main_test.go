@@ -34,7 +34,7 @@ func TestOpenBoxRequiresSecretKey(t *testing.T) {
 
 func TestOpenRunsRouteIsGone(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newMux(nil, slog.Default()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/"+uuid.NewString(), nil))
+	newMux(nil, nil, slog.Default()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/"+uuid.NewString(), nil))
 	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "ticketRef") {
 		t.Errorf("code = %d, body %s", rec.Code, rec.Body)
 	}

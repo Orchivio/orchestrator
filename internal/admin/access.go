@@ -70,7 +70,9 @@ func (s *Service) checkAccess(ctx context.Context, adapter, kind string, creds [
 	return errs, nil
 }
 
-// activeCredentials decrypts the tenant's active connections of its assigned adapters by kind.
+// activeCredentials decrypts the tenant's active connections of its assigned
+// adapters by kind. One that cannot be decrypted is logged (by id) and
+// skipped, as loadCredentials does, so it cannot fail the others.
 func (s *Service) activeCredentials(ctx context.Context, t Tenant) (map[string][][]byte, error) {
 	conns, err := s.store.ListConnections(ctx, t.Slug)
 	if err != nil {
@@ -81,9 +83,14 @@ func (s *Service) activeCredentials(ctx context.Context, t Tenant) (map[string][
 		if c.Status != StatusActive || kindOf(t, c.Adapter) != c.Kind {
 			continue
 		}
-		plain, err := s.openCredential(ctx, c)
+		sealed, err := s.store.ConnectionCredential(ctx, c.ID)
 		if err != nil {
 			return nil, err
+		}
+		plain, err := s.box.Open(sealed.KeyID, sealed.Data)
+		if err != nil {
+			s.log.Error("connection credential unusable", "connection", c.ID, "tenant", c.TenantSlug, "error", err)
+			continue
 		}
 		out[c.Kind] = append(out[c.Kind], plain)
 	}

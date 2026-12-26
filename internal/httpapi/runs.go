@@ -41,14 +41,35 @@ func (a *adminAPI) listRuns(w http.ResponseWriter, r *http.Request) {
 	a.send(w, http.StatusOK, 0, out)
 }
 
-func (a *adminAPI) getRun(w http.ResponseWriter, r *http.Request) {
-	projectID, ok := pathID(w, r)
-	runID, err := uuid.Parse(r.PathValue("runId"))
+// pathRunIDs reads the project and run id; an unparsable run id is 404.
+func (a *adminAPI) pathRunIDs(w http.ResponseWriter, r *http.Request) (projectID, runID uuid.UUID, ok bool) {
+	projectID, ok = pathID(w, r)
 	if !ok {
 		return
 	}
+	runID, err := uuid.Parse(r.PathValue("runId"))
 	if err != nil {
 		a.fail(w, admin.ErrNotFound)
+		return projectID, runID, false
+	}
+	return projectID, runID, true
+}
+
+func (a *adminAPI) cancelRun(w http.ResponseWriter, r *http.Request) {
+	projectID, runID, ok := a.pathRunIDs(w, r)
+	if !ok {
+		return
+	}
+	if err := a.svc.CancelRun(r.Context(), r.PathValue("slug"), projectID, runID); err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (a *adminAPI) getRun(w http.ResponseWriter, r *http.Request) {
+	projectID, runID, ok := a.pathRunIDs(w, r)
+	if !ok {
 		return
 	}
 	run, events, err := a.svc.GetRun(r.Context(), r.PathValue("slug"), projectID, runID)

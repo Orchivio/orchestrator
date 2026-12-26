@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/router"
 )
+
+// errNoCanceller means OnCancelRun was never called: a wiring bug, answered as 500.
+var errNoCanceller = errors.New("no run canceller registered")
 
 const (
 	defaultRunLimit = 50
@@ -104,4 +108,22 @@ func (s *Service) GetRun(ctx context.Context, tenant string, projectID, runID uu
 		return router.Run{}, nil, err
 	}
 	return s.store.GetProjectRun(ctx, tenant, projectID, runID)
+}
+
+// CancelRun cancels a run of a project of the tenant. ErrNotFound as GetRun;
+// router.ErrRunFinished when the run already ended.
+func (s *Service) CancelRun(ctx context.Context, tenant string, projectID, runID uuid.UUID) error {
+	run, _, err := s.GetRun(ctx, tenant, projectID, runID)
+	if err != nil {
+		return err
+	}
+	if router.Finished(run.State) {
+		return fmt.Errorf("cancel run %s: %w", runID, router.ErrRunFinished)
+	}
+	if s.cancelRun == nil {
+		return fmt.Errorf("cancel run %s: %w", runID, errNoCanceller)
+	}
+	// detached: a client hanging up must not stop the cancel between its
+	// store update and Finish
+	return s.cancelRun(context.WithoutCancel(ctx), &run, router.CancelByAPI)
 }

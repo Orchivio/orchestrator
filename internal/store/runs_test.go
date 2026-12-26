@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -92,5 +93,109 @@ func TestGetProjectRunScopesAndReturnsEvents(t *testing.T) {
 		if err := call(); !errors.Is(err, admin.ErrNotFound) {
 			t.Errorf("%s: err = %v, want ErrNotFound", name, err)
 		}
+	}
+}
+
+func TestCancelRunEndsQueuedAndFlagsRunning(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	c := newConversation(t, s)
+	queued := newRun(t, s, c, router.StateQueued, base)
+	running := newRun(t, s, c, router.StateRunning, base)
+	until := base.Add(time.Minute)
+	running.LeaseOwner, running.LeaseUntil = "w1", &until
+	if err := s.UpdateRun(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	finished := newRun(t, s, c, router.StateSucceeded, base)
+	pushing := newRun(t, s, c, router.StatePushing, base)
+
+	got, err := s.CancelRun(ctx, queued.ID)
+	if err != nil || got.State != router.StateCancelled || got.CancelRequested {
+		t.Fatalf("queued: %+v, %v", got, err)
+	}
+	got, err = s.CancelRun(ctx, running.ID)
+	if err != nil || got.State != router.StateRunning || !got.CancelRequested {
+		t.Fatalf("running: %+v, %v", got, err)
+	}
+	if got, err := s.CancelRun(ctx, finished.ID); err != nil || got != nil {
+		t.Fatalf("finished: %+v, %v", got, err)
+	}
+	// pushing is past the point of no return: the finished run wins
+	if got, err := s.CancelRun(ctx, pushing.ID); err != nil || got != nil {
+		t.Fatalf("pushing: %+v, %v", got, err)
+	}
+	// UpdateRun keeps the flag: the worker's own writes must not clear it.
+	if err := s.UpdateRun(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.GetRun(ctx, running.ID); !again.CancelRequested {
+		t.Fatal("UpdateRun cleared cancel_requested")
+	}
+}
+
+func TestExpiredCancelRequestedRunIsCancelledNotReleased(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	c := newConversation(t, s)
+	run := newRun(t, s, c, router.StateRunning, base)
+	until := base.Add(time.Minute)
+	run.LeaseOwner, run.LeaseUntil = "w1", &until
+	if err := s.UpdateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CancelRun(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	later := until.Add(time.Minute)
+	s.now = func() time.Time { return later }
+	for {
+		r, err := s.LeaseNext(ctx, "w2", later.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r == nil {
+			break
+		}
+		if r.ID == run.ID {
+			t.Fatal("cancel_requested run re-leased")
+		}
+	}
+
+	expired, err := s.CancelExpired(ctx, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(expired, func(r router.Run) bool { return r.ID == run.ID }) // other tests' runs may be swept too
+	if i < 0 || expired[i].State != router.StateCancelled {
+		t.Fatalf("expired = %+v", expired)
+	}
+	again, _ := s.CancelExpired(ctx, later)
+	if slices.ContainsFunc(again, func(r router.Run) bool { return r.ID == run.ID }) {
+		t.Fatal("run swept twice")
+	}
+}
+
+func TestCancelFlagWinsOverOutcome(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	c := newConversation(t, s)
+	run := newRun(t, s, c, router.StateRunning, base)
+	if _, err := s.CancelRun(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	run.State = router.StateSucceeded
+	if ok, err := s.UpdateRunUnlessCancelled(ctx, run); err != nil || ok {
+		t.Fatalf("outcome written over cancel: %v, %v", ok, err)
+	}
+	first, err := s.CancelFlagged(ctx, run.ID)
+	if err != nil || first == nil || first.State != router.StateCancelled {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	if second, err := s.CancelFlagged(ctx, run.ID); err != nil || second != nil {
+		t.Fatalf("second = %+v, %v", second, err)
+	}
+	other := newRun(t, s, c, router.StateRunning, base)
+	other.State = router.StateSucceeded
+	if ok, err := s.UpdateRunUnlessCancelled(ctx, other); err != nil || !ok {
+		t.Fatalf("unflagged run not written: %v, %v", ok, err)
 	}
 }

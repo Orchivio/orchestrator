@@ -32,10 +32,26 @@ type connectServer struct {
 	disconnects [][]byte
 	fields      []*pluginv1.ConnectField
 	gotFields   map[string]string
+	gotHook     *pluginv1.HandleWebhookRequest
+	hookErr     error
+	connHooks   bool     // supports_connection_webhooks
+	appHooks    bool     // supports_app_webhooks
+	needsCred   bool     // HandleWebhook answers needs_credential
+	webhookURLs []string // webhook_url of CompleteConnect and RefreshCredential requests
+}
+
+func (s *connectServer) HandleWebhook(_ context.Context, r *pluginv1.HandleWebhookRequest) (*pluginv1.TrackerWebhookResponse, error) {
+	s.gotHook = r
+	if s.hookErr != nil {
+		return nil, s.hookErr
+	}
+	return &pluginv1.TrackerWebhookResponse{Events: []*pluginv1.TrackerEvent{{ExternalId: s.name}}, ExternalId: "ext-" + s.name,
+		NeedsCredential: s.needsCred}, nil
 }
 
 func (s *connectServer) GetCapabilities(context.Context, *pluginv1.GetCapabilitiesRequest) (*pluginv1.Capabilities, error) {
-	return &pluginv1.Capabilities{ContractVersion: contractVersion, AdapterName: s.name, ConnectFields: s.fields}, nil
+	return &pluginv1.Capabilities{ContractVersion: contractVersion, AdapterName: s.name, ConnectFields: s.fields,
+		SupportsConnectionWebhooks: s.connHooks, SupportsAppWebhooks: s.appHooks}, nil
 }
 
 func (s *connectServer) BeginConnect(_ context.Context, r *pluginv1.BeginConnectRequest) (*pluginv1.BeginConnectResponse, error) {
@@ -44,6 +60,7 @@ func (s *connectServer) BeginConnect(_ context.Context, r *pluginv1.BeginConnect
 
 func (s *connectServer) CompleteConnect(_ context.Context, r *pluginv1.CompleteConnectRequest) (*pluginv1.CompleteConnectResponse, error) {
 	s.gotFields = r.GetFields()
+	s.webhookURLs = append(s.webhookURLs, r.GetWebhookUrl())
 	if s.completeErr != nil {
 		return nil, s.completeErr
 	}
@@ -52,6 +69,7 @@ func (s *connectServer) CompleteConnect(_ context.Context, r *pluginv1.CompleteC
 }
 
 func (s *connectServer) RefreshCredential(_ context.Context, r *pluginv1.RefreshCredentialRequest) (*pluginv1.Credential, error) {
+	s.webhookURLs = append(s.webhookURLs, r.GetWebhookUrl())
 	return &pluginv1.Credential{Data: append(r.GetCredential().GetData(), '+')}, nil
 }
 
@@ -101,6 +119,15 @@ func (c codeHostServer) CheckAccess(ctx context.Context, r *pluginv1.CheckAccess
 	return c.s.CheckAccess(ctx, r)
 }
 
+func (c codeHostServer) HandleWebhook(ctx context.Context, r *pluginv1.HandleWebhookRequest) (*pluginv1.CodeHostWebhookResponse, error) {
+	resp, err := c.s.HandleWebhook(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	return &pluginv1.CodeHostWebhookResponse{Events: []*pluginv1.CodeHostEvent{{ExternalId: c.s.name}}, ExternalId: resp.GetExternalId(),
+		NeedsCredential: resp.GetNeedsCredential()}, nil
+}
+
 func newTestConnector(t *testing.T) (admin.Connector, *connectServer, *connectServer) {
 	t.Helper()
 	tr, ch := &connectServer{name: "linear"}, &connectServer{name: "github"}
@@ -124,20 +151,23 @@ func newTestConnector(t *testing.T) (admin.Connector, *connectServer, *connectSe
 }
 
 func TestConnectorRoutesByAdapterAndKind(t *testing.T) {
-	c, _, ch := newTestConnector(t)
+	c, tr, ch := newTestConnector(t)
 	ctx := context.Background()
 	u, err := c.BeginConnect(ctx, "linear", admin.KindTracker, "acme", "http://cb", "st")
 	if err != nil || u != "linear?acme&http://cb&st" {
 		t.Fatalf("begin = %q, %v", u, err)
 	}
-	done, err := c.CompleteConnect(ctx, "github", admin.KindCodeHost, "http://cb", map[string]string{"code": "x"})
+	done, err := c.CompleteConnect(ctx, "github", admin.KindCodeHost, "http://cb", "https://o.example/hooks/github", map[string]string{"code": "x"})
 	if err != nil || done.Label != "github x" || done.ExternalID != "http://cb" || string(done.Data) != "cred" ||
 		done.RefreshAfter == nil || !done.RefreshAfter.Equal(connectRefresh) {
 		t.Fatalf("complete = %+v, %v", done, err)
 	}
-	refreshed, err := c.Refresh(ctx, "linear", admin.KindTracker, []byte("cred"), &connectRefresh)
+	refreshed, err := c.Refresh(ctx, "linear", admin.KindTracker, []byte("cred"), &connectRefresh, "https://o.example/hooks/linear")
 	if err != nil || string(refreshed.Data) != "cred+" || refreshed.RefreshAfter != nil {
 		t.Fatalf("refresh = %+v, %v", refreshed, err)
+	}
+	if !slices.Equal(ch.webhookURLs, []string{"https://o.example/hooks/github"}) || !slices.Equal(tr.webhookURLs, []string{"https://o.example/hooks/linear"}) {
+		t.Fatalf("webhook urls: code host %q, tracker %q", ch.webhookURLs, tr.webhookURLs)
 	}
 	if err := c.Disconnect(ctx, "github", admin.KindCodeHost, []byte("cred")); err != nil || len(ch.disconnects) != 1 {
 		t.Fatalf("disconnect: %v %q", err, ch.disconnects)
@@ -176,7 +206,7 @@ func TestConnectorMapsAdapterErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		ch.completeErr = status.Error(tc.code, "org owner required")
-		if _, err := c.CompleteConnect(ctx, "github", admin.KindCodeHost, "http://cb", nil); !tc.check(err) {
+		if _, err := c.CompleteConnect(ctx, "github", admin.KindCodeHost, "http://cb", "", nil); !tc.check(err) {
 			t.Errorf("%v: err = %v", tc.code, err)
 		}
 	}
@@ -208,5 +238,48 @@ func TestConnectorCompleteFormRedactsSecretsAndMapsInvalidArgument(t *testing.T)
 	_, err = c.CompleteForm(t.Context(), "github", admin.KindCodeHost, fields)
 	if err == nil || strings.Contains(err.Error(), "s3cr3t-xyz") || !errors.Is(err, admin.ErrAdapter) {
 		t.Fatal(err)
+	}
+}
+
+func TestConnectorHandleWebhookByKind(t *testing.T) {
+	c, tr, ch := newTestConnector(t)
+	headers := map[string]string{"x-sig": "v"}
+	res, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), [][]byte{[]byte("cred"), []byte("other")}, "sec", headers, []byte("b"), "qt")
+	if err != nil || len(res.Tracker) != 1 || res.Tracker[0].GetExternalId() != "linear" || res.CodeHost != nil || res.ExternalID != "ext-linear" || res.NeedsCredential {
+		t.Fatal(res, err)
+	}
+	if r := tr.gotHook; string(r.GetCredential().GetData()) != "cred" || r.GetSecret() != "sec" || r.GetHeaders()["x-sig"] != "v" ||
+		string(r.GetBody()) != "b" || r.GetQueryToken() != "qt" || len(r.GetCredentials()) != 2 || string(r.GetCredentials()[1].GetData()) != "other" {
+		t.Fatalf("request = %v", r)
+	}
+	ch.needsCred = true
+	res, err = c.HandleWebhook(t.Context(), "github", admin.KindCodeHost, nil, nil, "", nil, nil, "")
+	if err != nil || res.Tracker != nil || len(res.CodeHost) != 1 || res.ExternalID != "ext-github" || !res.NeedsCredential ||
+		ch.gotHook.GetCredential() != nil || ch.gotHook.GetCredentials() != nil {
+		t.Fatal(res, err, ch.gotHook)
+	}
+}
+
+func TestConnectorHandleWebhookMapsSignatureErrorAndRedactsSecret(t *testing.T) {
+	c, tr, _ := newTestConnector(t)
+	tr.hookErr = status.Error(codes.Unauthenticated, "signature does not match s3cr3t-hook")
+	_, err := c.HandleWebhook(t.Context(), "linear", admin.KindTracker, []byte("cred"), nil, "s3cr3t-hook", nil, nil, "")
+	var re *admin.RejectedError
+	if !errors.Is(err, admin.ErrCredentialRejected) || errors.As(err, &re) || strings.Contains(err.Error(), "s3cr3t-hook") {
+		t.Fatal(err)
+	}
+}
+
+func TestConnectorWebhookSupportReadsCapabilities(t *testing.T) {
+	c, tr, ch := newTestConnector(t)
+	tr.connHooks, ch.appHooks = true, true
+
+	linear, err := c.WebhookSupport(t.Context(), "linear", admin.KindTracker)
+	if err != nil || linear != (admin.WebhookSupport{Connection: true}) {
+		t.Fatal(linear, err)
+	}
+	github, err := c.WebhookSupport(t.Context(), "github", admin.KindCodeHost)
+	if err != nil || github != (admin.WebhookSupport{App: true}) {
+		t.Fatal(github, err)
 	}
 }

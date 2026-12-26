@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	TrackerAdapter_GetCapabilities_FullMethodName   = "/orchivio.plugin.v1.TrackerAdapter/GetCapabilities"
+	TrackerAdapter_HandleWebhook_FullMethodName     = "/orchivio.plugin.v1.TrackerAdapter/HandleWebhook"
 	TrackerAdapter_StreamEvents_FullMethodName      = "/orchivio.plugin.v1.TrackerAdapter/StreamEvents"
 	TrackerAdapter_GetTicket_FullMethodName         = "/orchivio.plugin.v1.TrackerAdapter/GetTicket"
 	TrackerAdapter_PostComment_FullMethodName       = "/orchivio.plugin.v1.TrackerAdapter/PostComment"
@@ -36,6 +37,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type TrackerAdapterClient interface {
 	GetCapabilities(ctx context.Context, in *GetCapabilitiesRequest, opts ...grpc.CallOption) (*Capabilities, error)
+	HandleWebhook(ctx context.Context, in *HandleWebhookRequest, opts ...grpc.CallOption) (*TrackerWebhookResponse, error)
 	StreamEvents(ctx context.Context, in *StreamEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TrackerEvent], error)
 	GetTicket(ctx context.Context, in *GetTicketRequest, opts ...grpc.CallOption) (*Ticket, error)
 	PostComment(ctx context.Context, in *PostCommentRequest, opts ...grpc.CallOption) (*PostCommentResponse, error)
@@ -59,6 +61,16 @@ func (c *trackerAdapterClient) GetCapabilities(ctx context.Context, in *GetCapab
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Capabilities)
 	err := c.cc.Invoke(ctx, TrackerAdapter_GetCapabilities_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *trackerAdapterClient) HandleWebhook(ctx context.Context, in *HandleWebhookRequest, opts ...grpc.CallOption) (*TrackerWebhookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TrackerWebhookResponse)
+	err := c.cc.Invoke(ctx, TrackerAdapter_HandleWebhook_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +181,7 @@ func (c *trackerAdapterClient) CheckAccess(ctx context.Context, in *CheckAccessR
 // for forward compatibility.
 type TrackerAdapterServer interface {
 	GetCapabilities(context.Context, *GetCapabilitiesRequest) (*Capabilities, error)
+	HandleWebhook(context.Context, *HandleWebhookRequest) (*TrackerWebhookResponse, error)
 	StreamEvents(*StreamEventsRequest, grpc.ServerStreamingServer[TrackerEvent]) error
 	GetTicket(context.Context, *GetTicketRequest) (*Ticket, error)
 	PostComment(context.Context, *PostCommentRequest) (*PostCommentResponse, error)
@@ -190,6 +203,9 @@ type UnimplementedTrackerAdapterServer struct{}
 
 func (UnimplementedTrackerAdapterServer) GetCapabilities(context.Context, *GetCapabilitiesRequest) (*Capabilities, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetCapabilities not implemented")
+}
+func (UnimplementedTrackerAdapterServer) HandleWebhook(context.Context, *HandleWebhookRequest) (*TrackerWebhookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method HandleWebhook not implemented")
 }
 func (UnimplementedTrackerAdapterServer) StreamEvents(*StreamEventsRequest, grpc.ServerStreamingServer[TrackerEvent]) error {
 	return status.Error(codes.Unimplemented, "method StreamEvents not implemented")
@@ -253,6 +269,24 @@ func _TrackerAdapter_GetCapabilities_Handler(srv interface{}, ctx context.Contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(TrackerAdapterServer).GetCapabilities(ctx, req.(*GetCapabilitiesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TrackerAdapter_HandleWebhook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HandleWebhookRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerAdapterServer).HandleWebhook(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerAdapter_HandleWebhook_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerAdapterServer).HandleWebhook(ctx, req.(*HandleWebhookRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -422,6 +456,10 @@ var TrackerAdapter_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetCapabilities",
 			Handler:    _TrackerAdapter_GetCapabilities_Handler,
+		},
+		{
+			MethodName: "HandleWebhook",
+			Handler:    _TrackerAdapter_HandleWebhook_Handler,
 		},
 		{
 			MethodName: "GetTicket",
