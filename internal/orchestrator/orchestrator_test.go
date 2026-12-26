@@ -1014,7 +1014,10 @@ func TestLeaseFailsRunWhenCatalogEntryGone(t *testing.T) {
 // answering, like a worker hanging up mid-poll.
 type cancellingCatalog struct{ cancel context.CancelFunc }
 
-func (c cancellingCatalog) Lookup(string) (catalog.Entry, bool) { c.cancel(); return catalog.Entry{}, false }
+func (c cancellingCatalog) Lookup(string) (catalog.Entry, bool) {
+	c.cancel()
+	return catalog.Entry{}, false
+}
 
 func TestLeaseFailsGoneEntryRunEvenWhenPollEnds(t *testing.T) {
 	f := newProjectFixture(t, "task", func(p *config.Project) { p.Sandbox = config.Sandbox{CatalogEntry: "gone"} })
