@@ -379,6 +379,13 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/Unavailable"}
+  /sandbox-catalog:
+    get:
+      summary: List the curated sandbox images a project may pick as sandbox.catalogEntry
+      operationId: getSandboxCatalog
+      responses:
+        "200": {description: Catalog, content: {application/json: {schema: {$ref: "#/components/schemas/SandboxCatalog"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /tokens:
     get:
       summary: List API tokens (never includes plaintext); a tenant admin sees only its tenant's tokens
@@ -560,9 +567,53 @@ components:
           enum: [mention, any]
           default: any
           description: Which tracker comments count in a ticket with a conversation. `any` takes every comment as an answer or follow-up; `mention` ignores comments without a bot mention, also while a run waits for input. Without a conversation a comment always needs a mention
+        sandbox:
+          type: object
+          additionalProperties: false
+          description: Image the run sandbox starts from; set at most one of the two, none means the orchestrator default
+          properties:
+            image: {type: string, description: Image reference}
+            catalogEntry: {type: string, description: Id from GET /sandbox-catalog}
+        egress: {type: array, items: {type: string}, description: "Extra host:port targets the sandbox may reach"}
+        routes: {type: array, items: {$ref: "#/components/schemas/Route"}}
         version: {type: integer, format: int64, readOnly: true}
         createdAt: {type: string, format: date-time, readOnly: true}
         updatedAt: {type: string, format: date-time, readOnly: true}
+    Route:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      description: Named upstream the sandbox reaches through the orchestrator, which adds the credential
+      properties:
+        name: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$"}
+        url: {type: string, format: uri, pattern: "^https://"}
+        auth:
+          type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: {type: string, enum: [basic, bearer, header]}
+            username: {type: string, description: Only for basic}
+            headerName: {type: string, description: Only for header}
+            secret: {type: string, writeOnly: true, description: Plaintext, never returned. Omitted on update keeps the stored secret while name and url are unchanged}
+            hasSecret: {type: boolean, readOnly: true, description: Whether a secret is stored; ignored on input}
+    SandboxCatalog:
+      type: object
+      required: [source, loadedAt, entries]
+      properties:
+        source: {type: string, enum: [url, embedded]}
+        loadedAt: {type: [string, "null"], format: date-time, description: Null while the embedded fallback is in use}
+        entries:
+          type: array
+          items:
+            type: object
+            required: [id, name, toolchains, image, egress]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              toolchains: {type: array, items: {type: string}}
+              image: {type: string}
+              egress: {type: array, items: {type: string}}
     Connection:
       type: object
       properties:

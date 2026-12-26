@@ -6,6 +6,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/plugin/v1"
+	workerv1 "github.com/orchivio/orchestrator/contract/gen/orchivio/worker/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -173,5 +174,24 @@ func TestV05ServicesHaveHandleWebhook(t *testing.T) {
 		if m == nil || m.IsStreamingClient() || m.IsStreamingServer() {
 			t.Errorf("%s.HandleWebhook must exist and be unary", name)
 		}
+	}
+}
+
+func TestRunAssignmentCarriesSandboxRuntime(t *testing.T) {
+	in := &workerv1.RunAssignment{
+		SandboxImage: "img",
+		Egress:       []string{"a:443"},
+		Routes:       []*workerv1.Route{{Name: "n", Url: "https://x", HasAuth: true}},
+	}
+	b, err := proto.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &workerv1.RunAssignment{}
+	if err := proto.Unmarshal(b, out); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(in, out) {
+		t.Fatalf("round trip mismatch: %v vs %v", in, out)
 	}
 }

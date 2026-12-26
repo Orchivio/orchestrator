@@ -76,7 +76,7 @@ func (x CompleteRunRequest_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CompleteRunRequest_Outcome.Descriptor instead.
 func (CompleteRunRequest_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{9, 0}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{10, 0}
 }
 
 type RegisterRequest struct {
@@ -84,6 +84,7 @@ type RegisterRequest struct {
 	WorkerId        string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	ContractVersion string                 `protobuf:"bytes,2,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"` // "worker.v1"
 	Capacity        int32                  `protobuf:"varint,3,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	Features        []string               `protobuf:"bytes,4,rep,name=features,proto3" json:"features,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -137,6 +138,13 @@ func (x *RegisterRequest) GetCapacity() int32 {
 		return x.Capacity
 	}
 	return 0
+}
+
+func (x *RegisterRequest) GetFeatures() []string {
+	if x != nil {
+		return x.Features
+	}
+	return nil
 }
 
 type RegisterResponse struct {
@@ -276,6 +284,9 @@ type RunAssignment struct {
 	LeaseUntil    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=lease_until,json=leaseUntil,proto3" json:"lease_until,omitempty"`
 	TicketRef     string                 `protobuf:"bytes,11,opt,name=ticket_ref,json=ticketRef,proto3" json:"ticket_ref,omitempty"`
 	TicketTitle   string                 `protobuf:"bytes,12,opt,name=ticket_title,json=ticketTitle,proto3" json:"ticket_title,omitempty"`
+	SandboxImage  string                 `protobuf:"bytes,13,opt,name=sandbox_image,json=sandboxImage,proto3" json:"sandbox_image,omitempty"`
+	Egress        []string               `protobuf:"bytes,14,rep,name=egress,proto3" json:"egress,omitempty"` // allowed host:port destinations
+	Routes        []*Route               `protobuf:"bytes,15,rep,name=routes,proto3" json:"routes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -387,6 +398,87 @@ func (x *RunAssignment) GetTicketTitle() string {
 	return ""
 }
 
+func (x *RunAssignment) GetSandboxImage() string {
+	if x != nil {
+		return x.SandboxImage
+	}
+	return ""
+}
+
+func (x *RunAssignment) GetEgress() []string {
+	if x != nil {
+		return x.Egress
+	}
+	return nil
+}
+
+func (x *RunAssignment) GetRoutes() []*Route {
+	if x != nil {
+		return x.Routes
+	}
+	return nil
+}
+
+type Route struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	HasAuth       bool                   `protobuf:"varint,3,opt,name=has_auth,json=hasAuth,proto3" json:"has_auth,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Route) Reset() {
+	*x = Route{}
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Route) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Route) ProtoMessage() {}
+
+func (x *Route) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Route.ProtoReflect.Descriptor instead.
+func (*Route) Descriptor() ([]byte, []int) {
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Route) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Route) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *Route) GetHasAuth() bool {
+	if x != nil {
+		return x.HasAuth
+	}
+	return false
+}
+
 type Repo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
@@ -398,7 +490,7 @@ type Repo struct {
 
 func (x *Repo) Reset() {
 	*x = Repo{}
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[5]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -410,7 +502,7 @@ func (x *Repo) String() string {
 func (*Repo) ProtoMessage() {}
 
 func (x *Repo) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[5]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -423,7 +515,7 @@ func (x *Repo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Repo.ProtoReflect.Descriptor instead.
 func (*Repo) Descriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{5}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Repo) GetSlug() string {
@@ -458,7 +550,7 @@ type ReportEventsRequest struct {
 
 func (x *ReportEventsRequest) Reset() {
 	*x = ReportEventsRequest{}
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[6]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -470,7 +562,7 @@ func (x *ReportEventsRequest) String() string {
 func (*ReportEventsRequest) ProtoMessage() {}
 
 func (x *ReportEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[6]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -483,7 +575,7 @@ func (x *ReportEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportEventsRequest.ProtoReflect.Descriptor instead.
 func (*ReportEventsRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{6}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ReportEventsRequest) GetRunId() string {
@@ -515,7 +607,7 @@ type ReportEventsResponse struct {
 
 func (x *ReportEventsResponse) Reset() {
 	*x = ReportEventsResponse{}
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[7]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -527,7 +619,7 @@ func (x *ReportEventsResponse) String() string {
 func (*ReportEventsResponse) ProtoMessage() {}
 
 func (x *ReportEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[7]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -540,7 +632,7 @@ func (x *ReportEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportEventsResponse.ProtoReflect.Descriptor instead.
 func (*ReportEventsResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{7}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{8}
 }
 
 type GetRepoCredentialsRequest struct {
@@ -554,7 +646,7 @@ type GetRepoCredentialsRequest struct {
 
 func (x *GetRepoCredentialsRequest) Reset() {
 	*x = GetRepoCredentialsRequest{}
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[8]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -566,7 +658,7 @@ func (x *GetRepoCredentialsRequest) String() string {
 func (*GetRepoCredentialsRequest) ProtoMessage() {}
 
 func (x *GetRepoCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[8]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -579,7 +671,7 @@ func (x *GetRepoCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRepoCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*GetRepoCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{8}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetRepoCredentialsRequest) GetRunId() string {
@@ -617,7 +709,7 @@ type CompleteRunRequest struct {
 
 func (x *CompleteRunRequest) Reset() {
 	*x = CompleteRunRequest{}
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[9]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +721,7 @@ func (x *CompleteRunRequest) String() string {
 func (*CompleteRunRequest) ProtoMessage() {}
 
 func (x *CompleteRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[9]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +734,7 @@ func (x *CompleteRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteRunRequest.ProtoReflect.Descriptor instead.
 func (*CompleteRunRequest) Descriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{9}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CompleteRunRequest) GetRunId() string {
@@ -695,7 +787,7 @@ type CompleteRunResponse struct {
 
 func (x *CompleteRunResponse) Reset() {
 	*x = CompleteRunResponse{}
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[10]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -707,7 +799,7 @@ func (x *CompleteRunResponse) String() string {
 func (*CompleteRunResponse) ProtoMessage() {}
 
 func (x *CompleteRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[10]
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -720,23 +812,196 @@ func (x *CompleteRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteRunResponse.ProtoReflect.Descriptor instead.
 func (*CompleteRunResponse) Descriptor() ([]byte, []int) {
-	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{10}
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{11}
+}
+
+type GetRouteCredentialsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	WorkerId      string                 `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRouteCredentialsRequest) Reset() {
+	*x = GetRouteCredentialsRequest{}
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRouteCredentialsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRouteCredentialsRequest) ProtoMessage() {}
+
+func (x *GetRouteCredentialsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRouteCredentialsRequest.ProtoReflect.Descriptor instead.
+func (*GetRouteCredentialsRequest) Descriptor() ([]byte, []int) {
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *GetRouteCredentialsRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *GetRouteCredentialsRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+type GetRouteCredentialsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Credentials   []*RouteCredential     `protobuf:"bytes,1,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRouteCredentialsResponse) Reset() {
+	*x = GetRouteCredentialsResponse{}
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRouteCredentialsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRouteCredentialsResponse) ProtoMessage() {}
+
+func (x *GetRouteCredentialsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRouteCredentialsResponse.ProtoReflect.Descriptor instead.
+func (*GetRouteCredentialsResponse) Descriptor() ([]byte, []int) {
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GetRouteCredentialsResponse) GetCredentials() []*RouteCredential {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
+}
+
+type RouteCredential struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	HeaderName    string                 `protobuf:"bytes,4,opt,name=header_name,json=headerName,proto3" json:"header_name,omitempty"`
+	Secret        string                 `protobuf:"bytes,5,opt,name=secret,proto3" json:"secret,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RouteCredential) Reset() {
+	*x = RouteCredential{}
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RouteCredential) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RouteCredential) ProtoMessage() {}
+
+func (x *RouteCredential) ProtoReflect() protoreflect.Message {
+	mi := &file_orchivio_worker_v1_worker_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RouteCredential.ProtoReflect.Descriptor instead.
+func (*RouteCredential) Descriptor() ([]byte, []int) {
+	return file_orchivio_worker_v1_worker_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *RouteCredential) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RouteCredential) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *RouteCredential) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *RouteCredential) GetHeaderName() string {
+	if x != nil {
+		return x.HeaderName
+	}
+	return ""
+}
+
+func (x *RouteCredential) GetSecret() string {
+	if x != nil {
+		return x.Secret
+	}
+	return ""
 }
 
 var File_orchivio_worker_v1_worker_proto protoreflect.FileDescriptor
 
 const file_orchivio_worker_v1_worker_proto_rawDesc = "" +
 	"\n" +
-	"\x1forchivio/worker/v1/worker.proto\x12\x12orchivio.worker.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1eorchivio/plugin/v1/agent.proto\x1a!orchivio/plugin/v1/codehost.proto\"u\n" +
+	"\x1forchivio/worker/v1/worker.proto\x12\x12orchivio.worker.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1eorchivio/plugin/v1/agent.proto\x1a!orchivio/plugin/v1/codehost.proto\"\x91\x01\n" +
 	"\x0fRegisterRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12)\n" +
 	"\x10contract_version\x18\x02 \x01(\tR\x0fcontractVersion\x12\x1a\n" +
-	"\bcapacity\x18\x03 \x01(\x05R\bcapacity\"\x12\n" +
+	"\bcapacity\x18\x03 \x01(\x05R\bcapacity\x12\x1a\n" +
+	"\bfeatures\x18\x04 \x03(\tR\bfeatures\"\x12\n" +
 	"\x10RegisterResponse\".\n" +
 	"\x0fLeaseRunRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"G\n" +
 	"\x10LeaseRunResponse\x123\n" +
-	"\x03run\x18\x01 \x01(\v2!.orchivio.worker.v1.RunAssignmentR\x03run\"\xc3\x03\n" +
+	"\x03run\x18\x01 \x01(\v2!.orchivio.worker.v1.RunAssignmentR\x03run\"\xb3\x04\n" +
 	"\rRunAssignment\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06tenant\x18\x02 \x01(\tR\x06tenant\x12\x12\n" +
@@ -751,7 +1016,14 @@ const file_orchivio_worker_v1_worker_proto_rawDesc = "" +
 	"leaseUntil\x12\x1d\n" +
 	"\n" +
 	"ticket_ref\x18\v \x01(\tR\tticketRef\x12!\n" +
-	"\fticket_title\x18\f \x01(\tR\vticketTitleJ\x04\b\a\x10\bR\rallowed_paths\"`\n" +
+	"\fticket_title\x18\f \x01(\tR\vticketTitle\x12#\n" +
+	"\rsandbox_image\x18\r \x01(\tR\fsandboxImage\x12\x16\n" +
+	"\x06egress\x18\x0e \x03(\tR\x06egress\x121\n" +
+	"\x06routes\x18\x0f \x03(\v2\x19.orchivio.worker.v1.RouteR\x06routesJ\x04\b\a\x10\bR\rallowed_paths\"H\n" +
+	"\x05Route\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x19\n" +
+	"\bhas_auth\x18\x03 \x01(\bR\ahasAuth\"`\n" +
 	"\x04Repo\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
@@ -785,12 +1057,25 @@ const file_orchivio_worker_v1_worker_proto_rawDesc = "" +
 	"\aWAITING\x10\x03\x12\n" +
 	"\n" +
 	"\x06FAILED\x10\x04\"\x15\n" +
-	"\x13CompleteRunResponse2\xec\x03\n" +
+	"\x13CompleteRunResponse\"P\n" +
+	"\x1aGetRouteCredentialsRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
+	"\tworker_id\x18\x02 \x01(\tR\bworkerId\"d\n" +
+	"\x1bGetRouteCredentialsResponse\x12E\n" +
+	"\vcredentials\x18\x01 \x03(\v2#.orchivio.worker.v1.RouteCredentialR\vcredentials\"\x8e\x01\n" +
+	"\x0fRouteCredential\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x1f\n" +
+	"\vheader_name\x18\x04 \x01(\tR\n" +
+	"headerName\x12\x16\n" +
+	"\x06secret\x18\x05 \x01(\tR\x06secret2\xe4\x04\n" +
 	"\rWorkerService\x12U\n" +
 	"\bRegister\x12#.orchivio.worker.v1.RegisterRequest\x1a$.orchivio.worker.v1.RegisterResponse\x12U\n" +
 	"\bLeaseRun\x12#.orchivio.worker.v1.LeaseRunRequest\x1a$.orchivio.worker.v1.LeaseRunResponse\x12c\n" +
 	"\fReportEvents\x12'.orchivio.worker.v1.ReportEventsRequest\x1a(.orchivio.worker.v1.ReportEventsResponse(\x01\x12h\n" +
-	"\x12GetRepoCredentials\x12-.orchivio.worker.v1.GetRepoCredentialsRequest\x1a#.orchivio.plugin.v1.RepoCredentials\x12^\n" +
+	"\x12GetRepoCredentials\x12-.orchivio.worker.v1.GetRepoCredentialsRequest\x1a#.orchivio.plugin.v1.RepoCredentials\x12v\n" +
+	"\x13GetRouteCredentials\x12..orchivio.worker.v1.GetRouteCredentialsRequest\x1a/.orchivio.worker.v1.GetRouteCredentialsResponse\x12^\n" +
 	"\vCompleteRun\x12&.orchivio.worker.v1.CompleteRunRequest\x1a'.orchivio.worker.v1.CompleteRunResponseBKZIgithub.com/orchivio/orchestrator/contract/gen/orchivio/worker/v1;workerv1b\x06proto3"
 
 var (
@@ -806,51 +1091,59 @@ func file_orchivio_worker_v1_worker_proto_rawDescGZIP() []byte {
 }
 
 var file_orchivio_worker_v1_worker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_orchivio_worker_v1_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_orchivio_worker_v1_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_orchivio_worker_v1_worker_proto_goTypes = []any{
-	(CompleteRunRequest_Outcome)(0),   // 0: orchivio.worker.v1.CompleteRunRequest.Outcome
-	(*RegisterRequest)(nil),           // 1: orchivio.worker.v1.RegisterRequest
-	(*RegisterResponse)(nil),          // 2: orchivio.worker.v1.RegisterResponse
-	(*LeaseRunRequest)(nil),           // 3: orchivio.worker.v1.LeaseRunRequest
-	(*LeaseRunResponse)(nil),          // 4: orchivio.worker.v1.LeaseRunResponse
-	(*RunAssignment)(nil),             // 5: orchivio.worker.v1.RunAssignment
-	(*Repo)(nil),                      // 6: orchivio.worker.v1.Repo
-	(*ReportEventsRequest)(nil),       // 7: orchivio.worker.v1.ReportEventsRequest
-	(*ReportEventsResponse)(nil),      // 8: orchivio.worker.v1.ReportEventsResponse
-	(*GetRepoCredentialsRequest)(nil), // 9: orchivio.worker.v1.GetRepoCredentialsRequest
-	(*CompleteRunRequest)(nil),        // 10: orchivio.worker.v1.CompleteRunRequest
-	(*CompleteRunResponse)(nil),       // 11: orchivio.worker.v1.CompleteRunResponse
-	nil,                               // 12: orchivio.worker.v1.CompleteRunRequest.PushedBranchesEntry
-	(*v1.RunSpec)(nil),                // 13: orchivio.plugin.v1.RunSpec
-	(*durationpb.Duration)(nil),       // 14: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),     // 15: google.protobuf.Timestamp
-	(*v1.AgentEvent)(nil),             // 16: orchivio.plugin.v1.AgentEvent
-	(*v1.RepoCredentials)(nil),        // 17: orchivio.plugin.v1.RepoCredentials
+	(CompleteRunRequest_Outcome)(0),     // 0: orchivio.worker.v1.CompleteRunRequest.Outcome
+	(*RegisterRequest)(nil),             // 1: orchivio.worker.v1.RegisterRequest
+	(*RegisterResponse)(nil),            // 2: orchivio.worker.v1.RegisterResponse
+	(*LeaseRunRequest)(nil),             // 3: orchivio.worker.v1.LeaseRunRequest
+	(*LeaseRunResponse)(nil),            // 4: orchivio.worker.v1.LeaseRunResponse
+	(*RunAssignment)(nil),               // 5: orchivio.worker.v1.RunAssignment
+	(*Route)(nil),                       // 6: orchivio.worker.v1.Route
+	(*Repo)(nil),                        // 7: orchivio.worker.v1.Repo
+	(*ReportEventsRequest)(nil),         // 8: orchivio.worker.v1.ReportEventsRequest
+	(*ReportEventsResponse)(nil),        // 9: orchivio.worker.v1.ReportEventsResponse
+	(*GetRepoCredentialsRequest)(nil),   // 10: orchivio.worker.v1.GetRepoCredentialsRequest
+	(*CompleteRunRequest)(nil),          // 11: orchivio.worker.v1.CompleteRunRequest
+	(*CompleteRunResponse)(nil),         // 12: orchivio.worker.v1.CompleteRunResponse
+	(*GetRouteCredentialsRequest)(nil),  // 13: orchivio.worker.v1.GetRouteCredentialsRequest
+	(*GetRouteCredentialsResponse)(nil), // 14: orchivio.worker.v1.GetRouteCredentialsResponse
+	(*RouteCredential)(nil),             // 15: orchivio.worker.v1.RouteCredential
+	nil,                                 // 16: orchivio.worker.v1.CompleteRunRequest.PushedBranchesEntry
+	(*v1.RunSpec)(nil),                  // 17: orchivio.plugin.v1.RunSpec
+	(*durationpb.Duration)(nil),         // 18: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),       // 19: google.protobuf.Timestamp
+	(*v1.AgentEvent)(nil),               // 20: orchivio.plugin.v1.AgentEvent
+	(*v1.RepoCredentials)(nil),          // 21: orchivio.plugin.v1.RepoCredentials
 }
 var file_orchivio_worker_v1_worker_proto_depIdxs = []int32{
 	5,  // 0: orchivio.worker.v1.LeaseRunResponse.run:type_name -> orchivio.worker.v1.RunAssignment
-	6,  // 1: orchivio.worker.v1.RunAssignment.repos:type_name -> orchivio.worker.v1.Repo
-	13, // 2: orchivio.worker.v1.RunAssignment.spec:type_name -> orchivio.plugin.v1.RunSpec
-	14, // 3: orchivio.worker.v1.RunAssignment.max_duration:type_name -> google.protobuf.Duration
-	15, // 4: orchivio.worker.v1.RunAssignment.lease_until:type_name -> google.protobuf.Timestamp
-	16, // 5: orchivio.worker.v1.ReportEventsRequest.event:type_name -> orchivio.plugin.v1.AgentEvent
-	0,  // 6: orchivio.worker.v1.CompleteRunRequest.outcome:type_name -> orchivio.worker.v1.CompleteRunRequest.Outcome
-	12, // 7: orchivio.worker.v1.CompleteRunRequest.pushed_branches:type_name -> orchivio.worker.v1.CompleteRunRequest.PushedBranchesEntry
-	1,  // 8: orchivio.worker.v1.WorkerService.Register:input_type -> orchivio.worker.v1.RegisterRequest
-	3,  // 9: orchivio.worker.v1.WorkerService.LeaseRun:input_type -> orchivio.worker.v1.LeaseRunRequest
-	7,  // 10: orchivio.worker.v1.WorkerService.ReportEvents:input_type -> orchivio.worker.v1.ReportEventsRequest
-	9,  // 11: orchivio.worker.v1.WorkerService.GetRepoCredentials:input_type -> orchivio.worker.v1.GetRepoCredentialsRequest
-	10, // 12: orchivio.worker.v1.WorkerService.CompleteRun:input_type -> orchivio.worker.v1.CompleteRunRequest
-	2,  // 13: orchivio.worker.v1.WorkerService.Register:output_type -> orchivio.worker.v1.RegisterResponse
-	4,  // 14: orchivio.worker.v1.WorkerService.LeaseRun:output_type -> orchivio.worker.v1.LeaseRunResponse
-	8,  // 15: orchivio.worker.v1.WorkerService.ReportEvents:output_type -> orchivio.worker.v1.ReportEventsResponse
-	17, // 16: orchivio.worker.v1.WorkerService.GetRepoCredentials:output_type -> orchivio.plugin.v1.RepoCredentials
-	11, // 17: orchivio.worker.v1.WorkerService.CompleteRun:output_type -> orchivio.worker.v1.CompleteRunResponse
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	7,  // 1: orchivio.worker.v1.RunAssignment.repos:type_name -> orchivio.worker.v1.Repo
+	17, // 2: orchivio.worker.v1.RunAssignment.spec:type_name -> orchivio.plugin.v1.RunSpec
+	18, // 3: orchivio.worker.v1.RunAssignment.max_duration:type_name -> google.protobuf.Duration
+	19, // 4: orchivio.worker.v1.RunAssignment.lease_until:type_name -> google.protobuf.Timestamp
+	6,  // 5: orchivio.worker.v1.RunAssignment.routes:type_name -> orchivio.worker.v1.Route
+	20, // 6: orchivio.worker.v1.ReportEventsRequest.event:type_name -> orchivio.plugin.v1.AgentEvent
+	0,  // 7: orchivio.worker.v1.CompleteRunRequest.outcome:type_name -> orchivio.worker.v1.CompleteRunRequest.Outcome
+	16, // 8: orchivio.worker.v1.CompleteRunRequest.pushed_branches:type_name -> orchivio.worker.v1.CompleteRunRequest.PushedBranchesEntry
+	15, // 9: orchivio.worker.v1.GetRouteCredentialsResponse.credentials:type_name -> orchivio.worker.v1.RouteCredential
+	1,  // 10: orchivio.worker.v1.WorkerService.Register:input_type -> orchivio.worker.v1.RegisterRequest
+	3,  // 11: orchivio.worker.v1.WorkerService.LeaseRun:input_type -> orchivio.worker.v1.LeaseRunRequest
+	8,  // 12: orchivio.worker.v1.WorkerService.ReportEvents:input_type -> orchivio.worker.v1.ReportEventsRequest
+	10, // 13: orchivio.worker.v1.WorkerService.GetRepoCredentials:input_type -> orchivio.worker.v1.GetRepoCredentialsRequest
+	13, // 14: orchivio.worker.v1.WorkerService.GetRouteCredentials:input_type -> orchivio.worker.v1.GetRouteCredentialsRequest
+	11, // 15: orchivio.worker.v1.WorkerService.CompleteRun:input_type -> orchivio.worker.v1.CompleteRunRequest
+	2,  // 16: orchivio.worker.v1.WorkerService.Register:output_type -> orchivio.worker.v1.RegisterResponse
+	4,  // 17: orchivio.worker.v1.WorkerService.LeaseRun:output_type -> orchivio.worker.v1.LeaseRunResponse
+	9,  // 18: orchivio.worker.v1.WorkerService.ReportEvents:output_type -> orchivio.worker.v1.ReportEventsResponse
+	21, // 19: orchivio.worker.v1.WorkerService.GetRepoCredentials:output_type -> orchivio.plugin.v1.RepoCredentials
+	14, // 20: orchivio.worker.v1.WorkerService.GetRouteCredentials:output_type -> orchivio.worker.v1.GetRouteCredentialsResponse
+	12, // 21: orchivio.worker.v1.WorkerService.CompleteRun:output_type -> orchivio.worker.v1.CompleteRunResponse
+	16, // [16:22] is the sub-list for method output_type
+	10, // [10:16] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_orchivio_worker_v1_worker_proto_init() }
@@ -864,7 +1157,7 @@ func file_orchivio_worker_v1_worker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orchivio_worker_v1_worker_proto_rawDesc), len(file_orchivio_worker_v1_worker_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

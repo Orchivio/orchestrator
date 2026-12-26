@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/orchivio/orchestrator/contract/redact"
+	"github.com/orchivio/orchestrator/internal/catalog"
 	"github.com/orchivio/orchestrator/internal/config"
 	"github.com/orchivio/orchestrator/internal/router"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -46,6 +47,7 @@ var (
 
 const (
 	leaseGrace             = 5 * time.Minute
+	completeTimeout        = 30 * time.Second
 	eventRunState          = "run.state"
 	eventCredentialsIssued = "credentials_issued"
 	kindTask               = "task"
@@ -70,9 +72,19 @@ type Orchestrator struct {
 	followUp func(ctx context.Context, conversationID uuid.UUID) error
 	now      func() time.Time
 	leaseFor time.Duration
+	catalog  Catalog // nil: no catalog entry is known
 	// ponytail: global lock, conditional UPDATE ... WHERE state='running' if more than one server process
 	completeMu sync.Mutex
 }
+
+// Catalog finds a sandbox catalog entry by id.
+type Catalog interface {
+	Lookup(id string) (catalog.Entry, bool)
+}
+
+// UseCatalog sets the catalog that project catalog entries resolve against.
+// Call it before serving.
+func (o *Orchestrator) UseCatalog(c Catalog) { o.catalog = c }
 
 // New wires the orchestrator. leaseFor is the lease length used when the
 // run's profile is unknown.
@@ -84,21 +96,17 @@ func New(cfg *config.Sync, s Store, ch CodeHost, tracker router.Tracker, rep rou
 }
 
 // Lease hands the next queued run to the worker; nil when the queue is empty.
-// It first cancels flagged runs whose worker let the lease run out.
+// It first cancels flagged runs whose worker let the lease run out. A run whose
+// sandbox catalog entry no longer exists is failed at once and nil returned.
 func (o *Orchestrator) Lease(ctx context.Context, workerID string) (*workerv1.RunAssignment, error) {
 	o.cancelExpired(ctx)
 	run, err := o.store.LeaseNext(ctx, workerID, o.now().Add(o.leaseFor))
 	if err != nil || run == nil {
 		return nil, err
 	}
-	_, project, found := o.cfg.Current().ProjectFor(run.Tenant, run.Project)
 	profile, hasProfile := o.profile(run)
-	if hasProfile {
-		until := o.now().Add(profile.MaxDuration + leaseGrace)
-		run.LeaseUntil = &until
-		if err := o.store.UpdateRun(ctx, *run); err != nil {
-			return nil, fmt.Errorf("extend lease of run %s: %w", run.ID, err)
-		}
+	if err := o.extendLease(ctx, run, profile, hasProfile); err != nil {
+		return nil, err
 	}
 	o.recordState(ctx, run)
 	a := &workerv1.RunAssignment{
@@ -112,11 +120,81 @@ func (o *Orchestrator) Lease(ctx context.Context, workerID string) (*workerv1.Ru
 	if hasProfile {
 		a.MaxDuration = durationpb.New(profile.MaxDuration)
 	}
-	if found {
-		a.MaxDiffLines = int32(project.MaxDiffLines)
-		a.Repos = assignmentRepos(run, project)
+	if _, project, found := o.cfg.Current().ProjectFor(run.Tenant, run.Project); found {
+		return o.withProject(ctx, workerID, run, project, a)
 	}
 	return a, nil
+}
+
+// extendLease stretches the lease to the profile's max duration plus grace.
+func (o *Orchestrator) extendLease(ctx context.Context, run *router.Run, profile config.Profile, hasProfile bool) error {
+	if !hasProfile {
+		return nil
+	}
+	until := o.now().Add(profile.MaxDuration + leaseGrace)
+	run.LeaseUntil = &until
+	if err := o.store.UpdateRun(ctx, *run); err != nil {
+		return fmt.Errorf("extend lease of run %s: %w", run.ID, err)
+	}
+	return nil
+}
+
+// withProject adds the project's repos and sandbox runtime to a. When the
+// project's catalog entry vanished, the run fails and nil is returned.
+func (o *Orchestrator) withProject(ctx context.Context, workerID string, run *router.Run, project config.Project,
+	a *workerv1.RunAssignment) (*workerv1.RunAssignment, error) {
+	a.MaxDiffLines = int32(project.MaxDiffLines)
+	a.Repos = assignmentRepos(run, project)
+	image, egress, ok := o.sandboxRuntime(project)
+	if !ok {
+		// the lease poll may end now; failing the run must not be cut short, but must not hang either
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), completeTimeout)
+		defer cancel()
+		err := o.Complete(cctx, &workerv1.CompleteRunRequest{RunId: run.ID.String(), WorkerId: workerID,
+			Outcome: workerv1.CompleteRunRequest_FAILED,
+			Text:    fmt.Sprintf("catalog entry %q no longer exists", project.Sandbox.CatalogEntry)})
+		return nil, err
+	}
+	a.SandboxImage, a.Egress, a.Routes = image, egress, assignmentRoutes(project)
+	return a, nil
+}
+
+// sandboxRuntime resolves image and egress: a catalog entry's, plus the
+// project's egress, or else the project's own image. ok is false when the
+// catalog entry is unknown.
+func (o *Orchestrator) sandboxRuntime(project config.Project) (image string, egress []string, ok bool) {
+	id := project.Sandbox.CatalogEntry
+	if id == "" {
+		return project.Sandbox.Image, project.Egress, true
+	}
+	if o.catalog == nil {
+		return "", nil, false
+	}
+	entry, found := o.catalog.Lookup(id)
+	if !found {
+		return "", nil, false
+	}
+	return entry.Image, union(entry.Egress, project.Egress), true
+}
+
+// union concatenates lists in order, keeping the first of each duplicate.
+func union(lists ...[]string) []string {
+	var out []string
+	for _, v := range slices.Concat(lists...) {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// assignmentRoutes describes the project's routes without their secrets.
+func assignmentRoutes(project config.Project) []*workerv1.Route {
+	routes := make([]*workerv1.Route, 0, len(project.Routes))
+	for _, r := range project.Routes {
+		routes = append(routes, &workerv1.Route{Name: r.Name, Url: r.URL, HasAuth: r.Auth != nil && r.Auth.Secret != ""})
+	}
+	return routes
 }
 
 // assignmentRepos carries each repo's own allowed paths; an unknown slug gets none (nothing pushable).
@@ -236,6 +314,25 @@ func (o *Orchestrator) Credentials(ctx context.Context, workerID string, runID u
 		return nil, fmt.Errorf("record credentials of run %s: %w", run.ID, err)
 	}
 	return rc, nil
+}
+
+// RouteCredentials hands the secrets of the run's project routes to the
+// worker holding its lease. They are neither logged nor stored as events.
+func (o *Orchestrator) RouteCredentials(ctx context.Context, workerID string, runID uuid.UUID) ([]*workerv1.RouteCredential, error) {
+	run, err := o.active(ctx, workerID, runID)
+	if err != nil {
+		return nil, err
+	}
+	_, project, _ := o.cfg.Current().ProjectFor(run.Tenant, run.Project)
+	var creds []*workerv1.RouteCredential
+	for _, r := range project.Routes {
+		if r.Auth == nil || r.Auth.Secret == "" {
+			continue
+		}
+		creds = append(creds, &workerv1.RouteCredential{Name: r.Name, Type: r.Auth.Type, Username: r.Auth.Username,
+			HeaderName: r.Auth.HeaderName, Secret: r.Auth.Secret})
+	}
+	return creds, nil
 }
 
 // owned loads the run and checks the worker holds its lease.

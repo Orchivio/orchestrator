@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,8 @@ import (
 
 const (
 	contractVersion = "worker.v1"
+	// featureSandboxRuntime marks a worker that runs agents in the leased sandbox runtime.
+	featureSandboxRuntime = "sandbox-runtime"
 	// defaultCancelPoll is how often an open ReportEvents stream looks for a
 	// cancel request while the worker sends nothing.
 	defaultCancelPoll = 2 * time.Second
@@ -42,6 +45,9 @@ func (w *Worker) Register(_ context.Context, req *workerv1.RegisterRequest) (*wo
 	}
 	if req.GetContractVersion() != contractVersion {
 		return nil, status.Errorf(codes.FailedPrecondition, "unsupported contract version %q, want %q", req.GetContractVersion(), contractVersion)
+	}
+	if !slices.Contains(req.GetFeatures(), featureSandboxRuntime) {
+		return nil, status.Errorf(codes.FailedPrecondition, "worker lacks required feature %q", featureSandboxRuntime)
 	}
 	slog.Info("worker registered", "worker", req.GetWorkerId(), "capacity", req.GetCapacity())
 	return &workerv1.RegisterResponse{}, nil
@@ -148,6 +154,22 @@ func (w *Worker) GetRepoCredentials(ctx context.Context, req *workerv1.GetRepoCr
 		return nil, toStatus(err)
 	}
 	return creds, nil
+}
+
+// GetRouteCredentials hands route secrets to the lease owner only.
+func (w *Worker) GetRouteCredentials(ctx context.Context, req *workerv1.GetRouteCredentialsRequest) (*workerv1.GetRouteCredentialsResponse, error) {
+	if err := requireWorker(req.GetWorkerId()); err != nil {
+		return nil, err
+	}
+	runID, err := uuid.Parse(req.GetRunId())
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "run id: %v", err)
+	}
+	creds, err := w.orch.RouteCredentials(ctx, req.GetWorkerId(), runID)
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &workerv1.GetRouteCredentialsResponse{Credentials: creds}, nil
 }
 
 func (w *Worker) CompleteRun(ctx context.Context, req *workerv1.CompleteRunRequest) (*workerv1.CompleteRunResponse, error) {

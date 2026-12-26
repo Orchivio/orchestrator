@@ -30,6 +30,9 @@ type projectSpec struct {
 	StatusMap      map[string]string      `json:"statusMap,omitempty"`
 	ReviewTrigger  string                 `json:"reviewTrigger,omitempty"`
 	CommentTrigger string                 `json:"commentTrigger,omitempty"`
+	Sandbox        config.Sandbox         `json:"sandbox,omitzero"`
+	Egress         []string               `json:"egress,omitempty"`
+	Routes         []admin.Route          `json:"routes,omitempty"` // secrets only sealed: RouteAuth.Secret is json:"-"
 }
 
 // mapWriteErr turns a unique violation into admin.ErrTaken.
@@ -252,7 +255,8 @@ func (s *Store) DeleteProject(ctx context.Context, tenant string, id uuid.UUID, 
 
 func marshalSpec(p admin.Project) ([]byte, error) {
 	return json.Marshal(projectSpec{Repos: p.Repos, Classifier: p.Classifier, Roles: p.Roles,
-		MaxDiffLines: p.MaxDiffLines, Milestones: p.Milestones, StatusMap: p.StatusMap, ReviewTrigger: p.ReviewTrigger, CommentTrigger: p.CommentTrigger})
+		MaxDiffLines: p.MaxDiffLines, Milestones: p.Milestones, StatusMap: p.StatusMap, ReviewTrigger: p.ReviewTrigger, CommentTrigger: p.CommentTrigger,
+		Sandbox: p.Sandbox, Egress: p.Egress, Routes: p.Routes})
 }
 
 func toTenant(t db.Tenant) admin.Tenant {
@@ -274,6 +278,7 @@ func toProject(p db.Project) (admin.Project, error) {
 	return admin.Project{ID: p.ID, TenantSlug: p.TenantSlug, Name: p.Name, TrackerKey: p.TrackerKey,
 		ProfileID: p.ProfileID, Repos: spec.Repos, Classifier: spec.Classifier, Roles: spec.Roles,
 		MaxDiffLines: spec.MaxDiffLines, Milestones: spec.Milestones, StatusMap: spec.StatusMap, ReviewTrigger: spec.ReviewTrigger, CommentTrigger: spec.CommentTrigger,
+		Sandbox: spec.Sandbox, Egress: spec.Egress, Routes: spec.Routes,
 		Version: p.Version, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC()}, nil
 }
 

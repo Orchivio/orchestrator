@@ -108,3 +108,48 @@ func TestEffectiveCommentTriggerDefaultsToAny(t *testing.T) {
 		t.Fatalf("default = %q", got)
 	}
 }
+
+func TestSandboxEgressRoutesValidation(t *testing.T) {
+	okRoute := Route{Name: "nexus", URL: "https://nexus.example.com"}
+	cases := []struct {
+		name   string
+		mutate func(p *Project)
+		want   []string
+	}{
+		{"image and catalogEntry", func(p *Project) { p.Sandbox = Sandbox{Image: "a/b:1", CatalogEntry: "x"} }, []string{"sandbox"}},
+		{"bad image", func(p *Project) { p.Sandbox.Image = "UPPER CASE" }, []string{"sandbox.image"}},
+		{"duplicate egress", func(p *Project) { p.Egress = []string{"a:443", "a:443"} }, []string{"egress[1]"}},
+		{"bad egress", func(p *Project) { p.Egress = []string{"nope"} }, []string{"egress[0]"}},
+		{"reserved egress", func(p *Project) { p.Egress = []string{"Orchivio-proxy-r1:8090"} }, []string{"egress[0]"}},
+		{"route url with query", func(p *Project) { p.Routes = []Route{{Name: "nexus", URL: okRoute.URL + "/?a=1"}} }, []string{"routes[0].url"}},
+		{"route url with fragment", func(p *Project) { p.Routes = []Route{{Name: "nexus", URL: okRoute.URL + "/#f"}} }, []string{"routes[0].url"}},
+		{"bad route name", func(p *Project) { p.Routes = []Route{{Name: "Nexus", URL: okRoute.URL}} }, []string{"routes[0].name"}},
+		{"duplicate route name", func(p *Project) { p.Routes = []Route{okRoute, okRoute} }, []string{"routes[1].name"}},
+		{"http url", func(p *Project) { p.Routes = []Route{{Name: "nexus", URL: "http://x"}} }, []string{"routes[0].url"}},
+		{"credentials in url", func(p *Project) { p.Routes = []Route{{Name: "nexus", URL: "https://user:pw@nexus.example.com/"}} }, []string{"routes[0].url"}},
+		{"basic without username", func(p *Project) {
+			p.Routes = []Route{{Name: "nexus", URL: okRoute.URL, Auth: &RouteAuth{Type: AuthBasic}}}
+		}, []string{"routes[0].auth.username"}},
+		{"header without headerName", func(p *Project) {
+			p.Routes = []Route{{Name: "nexus", URL: okRoute.URL, Auth: &RouteAuth{Type: AuthHeader}}}
+		}, []string{"routes[0].auth.headerName"}},
+		{"unknown auth type", func(p *Project) {
+			p.Routes = []Route{{Name: "nexus", URL: okRoute.URL, Auth: &RouteAuth{Type: "digest"}}}
+		}, []string{"routes[0].auth.type"}},
+		{"all valid", func(p *Project) {
+			p.Sandbox = Sandbox{CatalogEntry: "java"}
+			p.Egress = []string{"repo.example.com:443"}
+			p.Routes = []Route{{Name: "nexus", URL: okRoute.URL, Auth: &RouteAuth{Type: AuthBasic, Username: "u"}}, {Name: "b", URL: okRoute.URL, Auth: &RouteAuth{Type: AuthBearer}}}
+		}, []string{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tn, p := validProject()
+			c.mutate(&p)
+			got := fieldsOf(ValidateProject(tn, p))
+			if len(got) != len(c.want) || (len(got) > 0 && got[0] != c.want[0]) {
+				t.Fatalf("fields = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

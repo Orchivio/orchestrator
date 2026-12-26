@@ -197,11 +197,39 @@ func TestWriteCredentialsForQuestionPermissionDenied(t *testing.T) {
 func TestRegisterChecksContractVersion(t *testing.T) {
 	c, _ := setup(t)
 	ctx := context.Background()
-	if _, err := c.Register(ctx, &workerv1.RegisterRequest{WorkerId: "w", ContractVersion: "worker.v1"}); err != nil {
+	if _, err := c.Register(ctx, &workerv1.RegisterRequest{WorkerId: "w", ContractVersion: "worker.v1", Features: sandboxFeature}); err != nil {
 		t.Errorf("ok version: %v", err)
 	}
 	if _, err := c.Register(ctx, &workerv1.RegisterRequest{WorkerId: "w", ContractVersion: "v0"}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("bad version: %v", err)
+	}
+}
+
+var sandboxFeature = []string{"sandbox-runtime"}
+
+func TestRegisterRequiresSandboxFeature(t *testing.T) {
+	c, _ := setup(t)
+	ctx := context.Background()
+	if _, err := c.Register(ctx, &workerv1.RegisterRequest{WorkerId: "w", ContractVersion: "worker.v1"}); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("without feature: %v", err)
+	}
+	if _, err := c.Register(ctx, &workerv1.RegisterRequest{WorkerId: "w", ContractVersion: "worker.v1", Features: sandboxFeature}); err != nil {
+		t.Errorf("with feature: %v", err)
+	}
+}
+
+func TestGetRouteCredentialsForeignWorkerPermissionDenied(t *testing.T) {
+	c, id := setup(t)
+	ctx := context.Background()
+	_, _ = c.LeaseRun(ctx, &workerv1.LeaseRunRequest{WorkerId: "w1"})
+	if _, err := c.GetRouteCredentials(ctx, &workerv1.GetRouteCredentialsRequest{RunId: id.String(), WorkerId: "evil"}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("foreign: %v", err)
+	}
+	if _, err := c.GetRouteCredentials(ctx, &workerv1.GetRouteCredentialsRequest{RunId: "x", WorkerId: "w1"}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("bad id: %v", err)
+	}
+	if _, err := c.GetRouteCredentials(ctx, &workerv1.GetRouteCredentialsRequest{RunId: id.String(), WorkerId: "w1"}); err != nil {
+		t.Errorf("owner: %v", err)
 	}
 }
 
