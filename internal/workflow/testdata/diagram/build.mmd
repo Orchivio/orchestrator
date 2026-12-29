@@ -1,0 +1,22 @@
+flowchart TD
+  s_implement["implement<br/>agent: developer"]
+  s_test[["test<br/>run: maven-verify"]]
+  subgraph s_reviews["reviews"]
+    s_reviews_quality["quality<br/>agent: reviewer"]
+    s_reviews_security["security<br/>agent: security-reviewer"]
+  end
+  s_openPr[/"openPr<br/>pr.open"/]
+  s_report[/"report<br/>ticket.comment"/]
+  t_fail((("fail")))
+  t_ask((("ask")))
+  t_end((("end")))
+  s_implement -->|"size(result.changedFiles) == 0"| t_fail
+  s_implement --> s_test
+  s_test -->|"result.passed"| s_reviews
+  s_test -->|"(max 3)"| s_implement
+  s_test -.->|"after 3 attempts"| t_ask
+  s_reviews -->|"results.all(r, r.passed)"| s_openPr
+  s_reviews -->|"(max 3)"| s_implement
+  s_reviews -.->|"after 3 attempts"| t_ask
+  s_openPr --> s_report
+  s_report --> t_end

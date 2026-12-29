@@ -1,0 +1,13 @@
+flowchart TD
+  t0(["ticket.status_changed<br/>event.to == #quot;Ready for Dev#quot; && !(#quot;no-bot#quot; in ticket.labels)"])
+  t1(["ticket.assigned"])
+  s_route{"route"}
+  s_bug[["bug<br/>workflow: build"]]
+  s_feature[["feature<br/>workflow: feature"]]
+  t_end((("end")))
+  t0 --> s_route
+  t1 --> s_route
+  s_route -->|"#quot;bug#quot; in ticket.labels"| s_bug
+  s_route --> s_feature
+  s_bug --> t_end
+  s_feature --> t_end
