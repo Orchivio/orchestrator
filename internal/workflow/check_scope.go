@@ -30,22 +30,27 @@ type scope struct {
 
 type scopeChecker struct {
 	checker
-	out      *compiled
-	noTicket bool   // at the start
-	caller   string // workflow that calls without a ticket, for messages
-	inputs   *Schema
+	out *compiled
+	scopeStart
+	inputs *Schema
+}
+
+// scopeStart is what is known about a workflow before its expressions.
+type scopeStart struct {
+	noTicket   bool   // a run may start without a ticket
+	caller     string // workflow that calls without a ticket, for messages
+	incomplete bool   // steps are missing because of errors, so do not judge by ways through the workflow
 }
 
 // checkScopes compiles every expression against what is known at its place.
-// The structure of w must be free of errors. Without ticketAtStart, or if a
-// trigger may bring none, the stages have to cope with a missing ticket.
+// Without ticketAtStart, or if a trigger may bring none, the stages have to
+// cope with a missing ticket.
 func checkScopes(s *Set, w *Workflow, ticketAtStart bool) (*compiled, []Problem) {
-	return checkScopesFrom(s, w, !ticketAtStart, "")
+	return checkScopesFrom(s, w, scopeStart{noTicket: !ticketAtStart})
 }
 
-// checkScopesFrom is checkScopes naming the caller that may have no ticket.
-func checkScopesFrom(s *Set, w *Workflow, noTicket bool, caller string) (*compiled, []Problem) {
-	c := &scopeChecker{checker: checker{set: s, w: w}, noTicket: noTicket, caller: caller, inputs: object(w.Inputs),
+func checkScopesFrom(s *Set, w *Workflow, start scopeStart) (*compiled, []Problem) {
+	c := &scopeChecker{checker: checker{set: s, w: w}, scopeStart: start, inputs: object(w.Inputs),
 		out: &compiled{exprs: map[*Text]*Expr{}, templates: map[*Text]*Template{}}}
 	c.triggers()
 	for i := range w.Repos {
@@ -96,8 +101,12 @@ func (c *scopeChecker) scope(stage string, inNext bool, vars map[string]*Schema,
 
 // stageVars lists what every place in a stage can see.
 func (c *scopeChecker) stageVars(st *Stage) map[string]*Schema {
-	return map[string]*Schema{"ticket": ticketSchema, "inputs": c.inputs, "input": c.w.inputSchema(st.Name),
+	vars := map[string]*Schema{"ticket": ticketSchema, "inputs": c.inputs, "input": c.w.inputSchema(st.Name),
 		"stages": c.w.stagesSchema(), "event": c.w.eventSchema()}
+	if c.incomplete {
+		vars["input"] = kind(typeAny)
+	}
+	return vars
 }
 
 func (c *scopeChecker) stageScope(st *Stage, inNext bool, vars map[string]*Schema, noTicket bool) *scope {
@@ -117,6 +126,10 @@ func (c *scopeChecker) stageScope(st *Stage, inNext bool, vars map[string]*Schem
 // previousResult declares result or results if every way into the stage
 // brings the same kind.
 func (c *scopeChecker) previousResult(st *Stage, vars map[string]*Schema) {
+	if c.incomplete {
+		vars["result"], vars["results"] = kind(typeAny), kind(typeAny)
+		return
+	}
 	name := ""
 	var schema *Schema
 	for prev := range c.w.previous(st.Name) {
@@ -266,7 +279,9 @@ func (c *scopeChecker) call(st *Stage, sc *scope, noTicket bool) {
 		c.errorf(call.Name.Line, "unknown workflow %q, expected %s/%s.yaml", call.Name.Value, workflowsDir, call.Name.Value)
 		return
 	}
-	c.with(sc, call.With, target.Inputs, call.Name.Line)
+	if !c.set.broken[target.Name] {
+		c.with(sc, call.With, target.Inputs, call.Name.Line)
+	}
 }
 
 func (c *scopeChecker) forEachItem(sc *scope, f *ForEach) *cel.Type {
@@ -298,8 +313,23 @@ func (c *scopeChecker) with(sc *scope, values map[string]Value, fields map[strin
 			c.errorf(v.Line, "unknown field %q", k)
 		} else if t != nil && !fits(fields[k], t) {
 			c.errorf(v.Line, "%s must be %s, is %s", k, fields[k].Type, t)
+		} else if err := v.checkLiteral(k, fields[k]); err != nil {
+			c.errorf(v.Line, "%v", err)
 		}
 	}
+}
+
+// checkLiteral checks a value without expressions against enums and entries.
+func (v Value) checkLiteral(name string, s *Schema) error {
+	val := v.Literal
+	if v.Text != nil {
+		if strings.Contains(v.Text.Value, templateOpen) {
+			return nil
+		}
+		val = v.Text.Value
+	}
+	_, err := s.normalize(name, val)
+	return err
 }
 
 func (c *scopeChecker) condition(sc *scope, t *Text) {
@@ -354,6 +384,12 @@ func (c *scopeChecker) template(sc *scope, t *Text) *Template {
 }
 
 func (c *scopeChecker) exprError(sc *scope, t *Text, err error) {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, one := range joined.Unwrap() {
+			c.exprError(sc, t, one)
+		}
+		return
+	}
 	xe := err.(*ExprError)
 	msg := xe.Message
 	for name, hint := range sc.hints {
@@ -374,6 +410,9 @@ func (c *scopeChecker) use(sc *scope, x *Expr, line int) {
 		return
 	}
 	c.out.usesEvent = c.out.usesEvent || x.Uses("event")
+	if c.incomplete {
+		return
+	}
 	refs := x.StageRefs()
 	for _, name := range sortedKeys(refs) {
 		switch covered := refs[name]; {

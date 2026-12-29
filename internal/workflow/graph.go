@@ -7,7 +7,7 @@ type link struct {
 	To      string
 	Bounded bool // limited by maxAttempts
 	Line    int
-	Edge    *Edge // the edge taken; nil for onExhausted and onTimeout
+	Edge    *Edge // the edge it belongs to, also for onExhausted; nil for onTimeout
 }
 
 func isFixedTarget(name string) bool { return slices.Contains(reservedStages, name) }
@@ -38,7 +38,7 @@ func (w *Workflow) links(name string) []link {
 	}
 	for _, e := range st.outEdges() {
 		add(link{To: e.To.Value, Bounded: e.MaxAttempts > 0, Line: e.Line, Edge: e})
-		add(link{To: e.OnExhausted.Value, Line: e.Line})
+		add(link{To: e.OnExhausted.Value, Line: e.Line, Edge: e})
 	}
 	if st.Wait != nil {
 		add(link{To: st.Wait.OnTimeout.Value, Line: st.Wait.OnTimeout.Line})

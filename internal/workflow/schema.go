@@ -17,7 +17,8 @@ const (
 )
 
 // CELType returns the type for expressions and registers the object types it
-// needs in objs under name.
+// needs in objs under name. The names are joined with a character that no
+// field can contain, so they never clash.
 func (s *Schema) CELType(name string, objs Objects) *cel.Type {
 	switch s.Type {
 	case "string", "repo":
@@ -34,11 +35,11 @@ func (s *Schema) CELType(name string, objs Objects) *cel.Type {
 		if s.Items == nil {
 			return cel.ListType(cel.DynType)
 		}
-		return cel.ListType(s.Items.CELType(name+"_item", objs))
+		return cel.ListType(s.Items.CELType(name+"/item", objs))
 	case typeObject:
 		fields := make(map[string]*cel.Type, len(s.Fields))
 		for f, fs := range s.Fields {
-			fields[f] = fs.CELType(name+"_"+f, objs)
+			fields[f] = fs.CELType(name+"/"+f, objs)
 		}
 		objs[name] = fields
 		return cel.ObjectType(name)

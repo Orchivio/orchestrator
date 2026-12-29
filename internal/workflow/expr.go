@@ -64,7 +64,7 @@ func NewEnv(vars map[string]*cel.Type, objs Objects) (*Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("expression types: %w", err)
 	}
-	opts := []cel.EnvOption{cel.CustomTypeProvider(typeProvider{reg, objs}), cel.CustomTypeAdapter(reg)}
+	opts := []cel.EnvOption{cel.CustomTypeProvider(typeProvider{reg, objs}), cel.CustomTypeAdapter(reg), cel.CrossTypeNumericComparisons(true)}
 	names := sortedKeys(vars)
 	for _, name := range names {
 		opts = append(opts, cel.Variable(name, vars[name]))

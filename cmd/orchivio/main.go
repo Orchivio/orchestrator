@@ -71,27 +71,23 @@ func parse(fs *flag.FlagSet, args []string, atMost int) ([]string, error) {
 	return rest, nil
 }
 
-func load(dir string) (*workflow.Set, []workflow.Problem, error) {
+func load(dir string) (*workflow.Set, *workflow.Program, []workflow.Problem, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if !info.IsDir() {
-		return nil, nil, fmt.Errorf("%s is not a directory", dir)
+		return nil, nil, nil, fmt.Errorf("%s is not a directory", dir)
 	}
-	set, problems := workflow.Load(os.DirFS(dir))
-	return set, problems, nil
+	set, p, problems := workflow.LoadAndCheck(os.DirFS(dir))
+	return set, p, problems, nil
 }
 
 // program loads and checks dir; every error is returned as text.
 func program(dir string) (*workflow.Program, error) {
-	set, problems, err := load(dir)
+	_, p, problems, err := load(dir)
 	if err != nil {
 		return nil, err
-	}
-	var p *workflow.Program
-	if !workflow.HasErrors(problems) {
-		p, problems = workflow.Check(set)
 	}
 	if p == nil {
 		problems = slices.DeleteFunc(problems, func(p workflow.Problem) bool { return p.Severity != workflow.Error })
@@ -113,12 +109,9 @@ func check(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	set, problems, err := load(first(rest, "."))
+	set, _, problems, err := load(first(rest, "."))
 	if err != nil {
 		return err
-	}
-	if !workflow.HasErrors(problems) {
-		_, problems = workflow.Check(set)
 	}
 	failed := 0
 	for _, p := range problems {

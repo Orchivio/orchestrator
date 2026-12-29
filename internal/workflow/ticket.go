@@ -29,11 +29,13 @@ func (x *Expr) NeedsTicket() bool {
 }
 
 func trueNeedsTicket(e celast.Expr) bool {
-	return isTicketCheck(e, operators.NotEquals) || anyArg(e, operators.LogicalAnd, trueNeedsTicket)
+	return isTicketCheck(e, operators.NotEquals) || anyArg(e, operators.LogicalAnd, trueNeedsTicket) ||
+		anyArg(e, operators.LogicalNot, falseNeedsTicket)
 }
 
 func falseNeedsTicket(e celast.Expr) bool {
-	return isTicketCheck(e, operators.Equals) || anyArg(e, operators.LogicalOr, falseNeedsTicket)
+	return isTicketCheck(e, operators.Equals) || anyArg(e, operators.LogicalOr, falseNeedsTicket) ||
+		anyArg(e, operators.LogicalNot, trueNeedsTicket)
 }
 
 func anyArg(e celast.Expr, op string, f func(celast.Expr) bool) bool {

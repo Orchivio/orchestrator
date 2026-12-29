@@ -3,6 +3,7 @@ package workflow
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -25,10 +26,12 @@ type templatePart struct {
 	expr *Expr // nil for plain text
 }
 
-// CompileTemplate compiles every ${{ }} in src. The error is an *ExprError.
+// CompileTemplate compiles every ${{ }} in src. The error joins one *ExprError
+// per mistake.
 func (e *Env) CompileTemplate(src string) (*Template, error) {
 	t := &Template{}
 	rest, line := src, 0
+	var errs []error
 	for {
 		before, after, found := strings.Cut(rest, templateOpen)
 		if before != "" || !found {
@@ -40,17 +43,22 @@ func (e *Env) CompileTemplate(src string) (*Template, error) {
 		line += strings.Count(before, "\n")
 		end := templateEnd(after)
 		if end < 0 {
-			return nil, &ExprError{line, "unclosed " + templateOpen}
+			errs = append(errs, &ExprError{line, "unclosed " + templateOpen})
+			break
 		}
 		x, err := e.Compile(after[:end])
 		if err != nil {
 			xe := err.(*ExprError)
-			return nil, &ExprError{line + xe.Line, xe.Message}
+			errs = append(errs, &ExprError{line + xe.Line, xe.Message})
+		} else {
+			x.line = line
+			t.parts = append(t.parts, templatePart{expr: x})
 		}
-		x.line = line
-		t.parts = append(t.parts, templatePart{expr: x})
 		line += strings.Count(after[:end], "\n")
 		rest = after[end+len(templateClose):]
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	var exprs int
 	t.single = true

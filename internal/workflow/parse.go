@@ -15,7 +15,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxDuration = 365 * 24 * time.Hour
+const (
+	maxDuration = 365 * 24 * time.Hour
+	quoteHint   = "quote values that start with !, like if: '!result.passed'"
+)
 
 var (
 	identPattern    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
@@ -140,8 +143,15 @@ func (p *parser) document(data []byte) *yaml.Node {
 		p.errorf(1, "file is empty")
 		return nil
 	}
-	if n := findAnchor(&doc); n != nil {
+	if n := findNode(&doc, func(n *yaml.Node) bool { return n.Anchor != "" || n.Kind == yaml.AliasNode }); n != nil {
 		p.errorf(n.Line, "anchors and aliases are not supported")
+		return nil
+	}
+	// if: ! x would arrive as x: YAML takes the ! for a tag, and the library
+	// keeps no trace of a lone one. So look at the text where the value starts.
+	src := strings.Split(string(data), "\n")
+	if n := findNode(&doc, func(n *yaml.Node) bool { return n.Style&yaml.TaggedStyle != 0 || startsWithTag(src, n) }); n != nil {
+		p.errorf(n.Line, "%s", quoteHint)
 		return nil
 	}
 	return doc.Content[0]
@@ -153,16 +163,27 @@ func (p *parser) yamlError(err error) {
 		line, _ = strconv.Atoi(m[1])
 		msg = strings.TrimPrefix(msg, m[0])
 	}
+	if strings.Contains(msg, "did not find expected whitespace or line break") { // a tag like !(x)
+		msg = quoteHint
+	}
 	p.errorf(line, "%s", strings.TrimPrefix(msg, "yaml: "))
 }
 
-func findAnchor(n *yaml.Node) *yaml.Node {
-	if n.Anchor != "" || n.Kind == yaml.AliasNode {
+func startsWithTag(src []string, n *yaml.Node) bool {
+	if n.Line < 1 || n.Line > len(src) {
+		return false
+	}
+	line := []rune(src[n.Line-1])
+	return n.Column >= 1 && n.Column <= len(line) && line[n.Column-1] == '!'
+}
+
+func findNode(n *yaml.Node, match func(*yaml.Node) bool) *yaml.Node {
+	if match(n) {
 		return n
 	}
 	for _, c := range n.Content {
-		if a := findAnchor(c); a != nil {
-			return a
+		if found := findNode(c, match); found != nil {
+			return found
 		}
 	}
 	return nil
@@ -409,7 +430,7 @@ func (p *parser) values(n *yaml.Node) map[string]Value {
 		v := Value{Line: n.Line}
 		switch {
 		case n.Kind != yaml.ScalarNode:
-			if t := findTemplate(n); t != nil {
+			if t := findNode(n, func(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && strings.Contains(n.Value, templateOpen) }); t != nil {
 				p.errorf(t.Line, "${{ }} is not supported inside lists and mappings")
 			}
 			v.Literal = p.literal(n)
@@ -421,18 +442,6 @@ func (p *parser) values(n *yaml.Node) map[string]Value {
 		out[key.Value] = v
 	})
 	return out
-}
-
-func findTemplate(n *yaml.Node) *yaml.Node {
-	if n.Kind == yaml.ScalarNode && strings.Contains(n.Value, "${{") {
-		return n
-	}
-	for _, c := range n.Content {
-		if t := findTemplate(c); t != nil {
-			return t
-		}
-	}
-	return nil
 }
 
 func (p *parser) stages(n *yaml.Node, w *Workflow) {

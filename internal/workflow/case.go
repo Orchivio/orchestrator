@@ -73,7 +73,10 @@ func (p *parser) mapping(n *yaml.Node) map[string]any {
 		p.errorf(n.Line, "must be a mapping")
 		return map[string]any{}
 	}
-	m, _ := p.literal(n).(map[string]any)
+	m, ok := p.literal(n).(map[string]any)
+	if !ok && len(n.Content) > 0 {
+		p.errorf(n.Line, "field names must be plain text, quote numbers")
+	}
 	return orEmpty(m)
 }
 

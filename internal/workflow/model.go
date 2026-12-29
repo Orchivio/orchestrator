@@ -91,6 +91,8 @@ type Text struct {
 type Set struct {
 	Workflows map[string]*Workflow
 	Agents    map[string]*Agent
+	broken    map[string]bool // workflows with problems in the file itself
+	partial   bool            // some file has errors, so references may be missing
 }
 
 type Agent struct{ Name, File, Model, Instructions string }

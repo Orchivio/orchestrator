@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,6 +20,9 @@ type checker struct {
 	set      *Set
 	w        *Workflow
 	problems []Problem
+	// unusable is set if the expressions cannot be checked because the types
+	// of events or results are unknown.
+	unusable bool
 }
 
 func (c *checker) report(sev Severity, line int, format string, args ...any) {
@@ -36,6 +40,10 @@ func (c *checker) warnf(line int, format string, args ...any) {
 // checkStructure checks everything that needs neither expressions nor other
 // workflows.
 func checkStructure(s *Set, w *Workflow) []Problem {
+	return newStructureCheck(s, w).problems
+}
+
+func newStructureCheck(s *Set, w *Workflow) *checker {
 	c := &checker{set: s, w: w}
 	for _, t := range w.Triggers {
 		c.trigger(t)
@@ -44,7 +52,7 @@ func checkStructure(s *Set, w *Workflow) []Problem {
 		c.stage(w.Stages[name])
 	}
 	c.graph()
-	return c.problems
+	return c
 }
 
 func (c *checker) trigger(t Trigger) {
@@ -61,9 +69,7 @@ func (c *checker) trigger(t Trigger) {
 	if t.If.Value != "" {
 		c.errorf(t.If.Line, "if needs event")
 	}
-	// The parser would accept a zone prefix and descriptors would hide the
-	// time from the reader; both have a field or a plain form.
-	if _, err := cronParser.Parse(t.Cron.Value); err != nil || strings.Contains(t.Cron.Value, "TZ=") {
+	if _, err := parseCron(t.Cron.Value); err != nil {
 		c.errorf(t.Cron.Line, `invalid cron %q, use five fields like "0 3 * * 1"`, t.Cron.Value)
 	}
 	if zone := t.Timezone.Value; zone != "" {
@@ -73,9 +79,19 @@ func (c *checker) trigger(t Trigger) {
 	}
 }
 
+// parseCron refuses a zone prefix, which has its own field and makes the
+// library panic if nothing follows.
+func parseCron(spec string) (cron.Schedule, error) {
+	if strings.Contains(spec, "TZ=") {
+		return nil, errors.New("use timezone instead of a prefix")
+	}
+	return cronParser.Parse(spec)
+}
+
 func (c *checker) event(e Text) {
 	if _, ok := events[e.Value]; !ok || e.Value == cronEvent {
 		names := slices.DeleteFunc(sortedKeys(events), func(n string) bool { return n == cronEvent })
+		c.unusable = true
 		c.errorf(e.Line, "unknown event %q, known: %s", e.Value, strings.Join(names, ", "))
 	}
 }
@@ -151,6 +167,7 @@ func (c *checker) action(name Text) {
 	if _, ok := actions[name.Value]; ok {
 		return
 	}
+	c.unusable = true
 	prefix, _, _ := strings.Cut(name.Value, ".")
 	if slices.Contains(builtinPrefixes, prefix) || !strings.Contains(name.Value, ".") {
 		c.errorf(name.Line, "unknown action %q, known: %s", name.Value, strings.Join(sortedKeys(actions), ", "))
@@ -163,6 +180,8 @@ func (c *checker) forEach(f *ForEach) {
 	if f == nil {
 		return
 	}
+	before := len(c.problems)
+	defer func() { c.unusable = c.unusable || len(c.problems) > before }()
 	switch as := f.As.Value; {
 	case as == "" || f.Key.Value == "" || f.MaxItems == 0:
 		c.errorf(f.List.Line, "forEach needs as, key and maxItems")
@@ -175,6 +194,7 @@ func (c *checker) forEach(f *ForEach) {
 
 func (c *checker) parallel(st *Stage) {
 	if len(st.Parallel) < minBranches {
+		c.unusable = c.unusable || len(st.Parallel) == 0
 		c.errorf(st.Line, "parallel needs at least two branches")
 	}
 	for _, b := range st.Parallel {
@@ -191,6 +211,7 @@ func (c *checker) parallel(st *Stage) {
 
 func (c *checker) wait(st *Stage) {
 	if len(st.Next) > 0 {
+		c.unusable = true
 		c.errorf(st.Line, "waitFor and next exclude each other")
 	}
 	for _, e := range st.Wait.On {

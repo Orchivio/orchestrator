@@ -14,19 +14,21 @@ type Program struct {
 	code map[string]*compiled
 }
 
-// Check checks all workflows of a loaded set. The program is nil if there is
-// any error. The set must have been loaded without errors.
+// Check checks all workflows of a loaded set, except those with problems in
+// the file itself. The program is nil if there is any error, also from loading.
 func Check(s *Set) (*Program, []Problem) {
 	c := &setChecker{set: s, code: map[string]*compiled{}}
-	sound := map[string]bool{} // structure is fine, so expressions can be checked
-	names := sortedKeys(s.Workflows)
+	checked := map[string]*checker{} // workflows whose expressions can be checked
+	names := slices.DeleteFunc(sortedKeys(s.Workflows), func(n string) bool { return s.broken[n] })
 	for _, name := range names {
-		ps := checkStructure(s, s.Workflows[name])
-		sound[name] = !HasErrors(ps)
-		c.problems = append(c.problems, ps...)
+		ch := newStructureCheck(s, s.Workflows[name])
+		if !ch.unusable {
+			checked[name] = ch
+		}
+		c.add(ch)
 	}
 	order, acyclic := c.callOrder(names)
-	c.scopes(order, sound, acyclic)
+	c.scopes(order, checked, acyclic)
 	if acyclic {
 		c.depth(order)
 		c.repos(order)
@@ -37,7 +39,7 @@ func Check(s *Set) (*Program, []Problem) {
 	}
 	c.shadowed(names)
 	sortProblems(c.problems)
-	if HasErrors(c.problems) {
+	if s.partial || HasErrors(c.problems) {
 		return nil, c.problems
 	}
 	return &Program{Set: s, code: c.code}, c.problems
@@ -53,11 +55,12 @@ func (c *setChecker) on(w *Workflow) *checker { return &checker{set: c.set, w: w
 
 func (c *setChecker) add(ch *checker) { c.problems = append(c.problems, ch.problems...) }
 
-// callStages returns the stages that call an existing workflow.
+// callStages returns the stages that call an existing, readable workflow.
 func (c *setChecker) callStages(w *Workflow) []*Stage {
 	var out []*Stage
 	for _, name := range w.Order {
-		if st := w.Stages[name]; st.Workflow != nil && c.set.Workflows[st.Workflow.Name.Value] != nil {
+		st := w.Stages[name]
+		if st.Workflow != nil && c.set.Workflows[st.Workflow.Name.Value] != nil && !c.set.broken[st.Workflow.Name.Value] {
 			out = append(out, st)
 		}
 	}
@@ -112,15 +115,16 @@ func (c *setChecker) callOrder(names []string) (order []string, acyclic bool) {
 
 // scopes checks the expressions, callers first, so that a workflow knows
 // whether it can be called without a ticket.
-func (c *setChecker) scopes(order []string, sound map[string]bool, acyclic bool) {
+func (c *setChecker) scopes(order []string, checked map[string]*checker, acyclic bool) {
 	calledWithout := map[string]string{} // workflow -> caller without ticket
 	for _, name := range order {
-		if !sound[name] {
+		ch := checked[name]
+		if ch == nil {
 			continue
 		}
 		w := c.set.Workflows[name]
 		caller, noTicket := calledWithout[name]
-		code, ps := checkScopesFrom(c.set, w, noTicket && acyclic, caller)
+		code, ps := checkScopesFrom(c.set, w, scopeStart{noTicket: noTicket && acyclic, caller: caller, incomplete: HasErrors(ch.problems)})
 		c.code[name] = code
 		c.problems = append(c.problems, ps...)
 		for _, st := range c.callStages(w) {
@@ -255,7 +259,12 @@ func (c *setChecker) connected(name string) map[string]bool {
 
 func (c *setChecker) calls(w *Workflow) {
 	ch := c.on(w)
-	if len(w.Triggers) == 0 && len(c.callers(w.Name)) == 0 {
+	for _, k := range sortedKeys(w.Inputs) {
+		if in := w.Inputs[k]; in.Required && len(w.Triggers) > 0 {
+			ch.errorf(in.Line, "input %q needs a default, triggers cannot set it", k)
+		}
+	}
+	if len(w.Triggers) == 0 && len(c.callers(w.Name)) == 0 && !c.set.partial {
 		ch.warnf(1, "never started: no triggers and no workflow calls it")
 	}
 	for _, st := range c.callStages(w) {
