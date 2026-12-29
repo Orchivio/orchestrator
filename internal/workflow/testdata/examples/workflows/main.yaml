@@ -1,0 +1,28 @@
+# workflows/main.yaml
+apiVersion: orchivio/v1
+triggers:
+  - event: ticket.status_changed
+    if: event.to == "Ready for Dev" && !("no-bot" in ticket.labels)
+    allow: [developers]
+  - event: ticket.assigned
+    allow: [developers]
+repos:
+  - repo: acme/web
+    if: '"frontend" in ticket.labels'
+  - repo: acme/api
+    if: '"backend" in ticket.labels'
+  - else: ask
+start: route
+stages:
+  route:
+    next:
+      - if: '"bug" in ticket.labels'
+        to: bug
+      - else: feature
+  bug:
+    workflow: build
+    with: { task: "${{ ticket.description }}" }
+    next: [{ else: end }]
+  feature:
+    workflow: feature
+    next: [{ else: end }]

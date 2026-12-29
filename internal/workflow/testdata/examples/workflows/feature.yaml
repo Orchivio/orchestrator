@@ -1,0 +1,55 @@
+# workflows/feature.yaml
+apiVersion: orchivio/v1
+start: triage
+stages:
+  triage:
+    agent: analyst
+    access: read
+    prompt: Schätze Umfang und Risiko des Tickets ein.
+    result:
+      size: { type: string, enum: [small, large] }
+      risk: { type: string, enum: [low, high] }
+    next:
+      - if: result.size == "small" && result.risk != "high"
+        to: build
+      - else: plan
+
+  plan:
+    agent: analyst
+    access: read
+    prompt: |
+      Schreibe einen Umsetzungsplan.
+      Rückmeldung zum letzten Plan: ${{ input.feedback }}
+    result:
+      plan: { type: string }
+    next: [{ else: announce }]
+
+  announce:
+    action: ticket.comment
+    with: { text: "${{ stages.plan.result.plan }}" }
+    next: [{ else: approval }]
+
+  approval:
+    waitFor:
+      - event: ticket.status_changed
+        if: event.to == "Approved"
+        allow: [leads]
+        to: build
+      - event: ticket.commented
+        if: event.command == "approve"
+        allow: [leads]
+        to: build
+      - event: ticket.commented
+        if: event.command == "reject"
+        allow: [leads]
+        to: plan
+        with: { feedback: "${{ event.text }}" }
+        maxAttempts: 5
+        onExhausted: fail
+    timeout: 14d
+    onTimeout: fail
+
+  build:
+    workflow: build
+    with: { task: "${{ stages.plan.result.plan ?? ticket.description }}" }
+    next: [{ else: end }]

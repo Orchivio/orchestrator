@@ -1,0 +1,32 @@
+# workflows/pr-comment.yaml
+apiVersion: orchivio/v1
+triggers:
+  - event: pr.commented
+    if: event.mentionsBot
+    allow: [developers]
+start: fix
+stages:
+  fix:
+    agent: developer
+    access: write
+    prompt: |
+      Setze diesen Review-Kommentar um: ${{ event.text }}
+      Datei ${{ event.file }}, Zeile ${{ event.line }}
+      ${{ event.diffHunk }}
+      Fehler aus dem letzten Test: ${{ input.feedback }}
+    next: [{ else: test }]
+  test:
+    run:
+      image: java21-maven3
+      use: maven-verify
+    next:
+      - if: result.passed
+        to: reply
+      - else: fix
+        with: { feedback: "${{ result.output }}" }
+        maxAttempts: 3
+        onExhausted: ask
+  reply:
+    action: pr.comment
+    with: { text: "${{ stages.fix.result.text }}" }
+    next: [{ else: end }]
