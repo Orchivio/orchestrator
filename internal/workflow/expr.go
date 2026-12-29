@@ -9,7 +9,6 @@ import (
 
 	"cel.dev/cel-go/cel"
 	celast "cel.dev/cel-go/common/ast"
-	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
@@ -89,6 +88,7 @@ func (e *ExprError) Error() string { return e.Message }
 // Expr is a compiled expression: CEL parts separated by ??.
 type Expr struct {
 	src   string
+	line  int // within the template, from 0
 	vars  []string
 	parts []exprPart
 }
@@ -289,27 +289,6 @@ func (x *Expr) StageRefs() map[string]bool {
 		})
 	}
 	return refs
-}
-
-// GuardsTicket reports whether the expression can only be true with a ticket.
-func (x *Expr) GuardsTicket() bool {
-	return len(x.parts) == 1 && guardsTicket(x.parts[0].ast.NativeRep().Expr())
-}
-
-func guardsTicket(e celast.Expr) bool {
-	if e.Kind() != celast.CallKind {
-		return false
-	}
-	args := e.AsCall().Args()
-	switch e.AsCall().FunctionName() {
-	case operators.LogicalAnd:
-		return slices.ContainsFunc(args, guardsTicket)
-	case operators.NotEquals:
-		isTicket := func(e celast.Expr) bool { return e.Kind() == celast.IdentKind && e.AsIdent() == "ticket" }
-		isNull := func(e celast.Expr) bool { return e.Kind() == celast.LiteralKind && e.AsLiteral() == types.NullValue }
-		return isTicket(args[0]) && isNull(args[1]) || isNull(args[0]) && isTicket(args[1])
-	}
-	return false
 }
 
 func toNative(v ref.Val) any {

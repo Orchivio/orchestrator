@@ -47,6 +47,7 @@ func (e *Env) CompileTemplate(src string) (*Template, error) {
 			xe := err.(*ExprError)
 			return nil, &ExprError{line + xe.Line, xe.Message}
 		}
+		x.line = line
 		t.parts = append(t.parts, templatePart{expr: x})
 		line += strings.Count(after[:end], "\n")
 		rest = after[end+len(templateClose):]
@@ -83,6 +84,12 @@ func templateEnd(s string) int {
 		i++
 	}
 	return -1
+}
+
+// isSingleExpr reports whether src is nothing but one ${{ }}.
+func isSingleExpr(src string) bool {
+	inner, ok := strings.CutPrefix(strings.TrimSpace(src), templateOpen)
+	return ok && templateEnd(inner) == len(inner)-len(templateClose)
 }
 
 // Exprs returns the expressions in order.
