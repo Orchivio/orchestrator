@@ -351,7 +351,11 @@ func (p *parser) schema(n *yaml.Node, allowDefault bool) *Schema {
 	}
 	if def != nil {
 		s.Required = false
-		s.Default = p.literal(def)
+		v, err := s.Normalize(p.literal(def))
+		if err != nil {
+			p.errorf(def.Line, "default: %v", err)
+		}
+		s.Default = v
 	}
 	return s
 }
@@ -365,7 +369,7 @@ func (p *parser) items(n *yaml.Node) *Schema {
 			}
 		}
 	}
-	return &Schema{Type: "object", Fields: p.schemas(n, false), Required: true, Line: n.Line}
+	return &Schema{Type: typeObject, Fields: p.schemas(n, false), Required: true, Line: n.Line}
 }
 
 // literal decodes a node to plain values with int64 for whole numbers.
