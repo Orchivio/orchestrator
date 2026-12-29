@@ -7,8 +7,8 @@ COPY go.mod go.sum ./
 COPY contract/go.mod contract/go.sum ./contract/
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/orchivio-server ./cmd/orchivio-server
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/orchivio-server ./cmd/orchivio
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/orchivio-server /orchivio-server
+COPY --from=build /out/orchivio-server /out/orchivio /
 ENTRYPOINT ["/orchivio-server"]

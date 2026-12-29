@@ -294,6 +294,22 @@ Alle Webhooks gehen über den Orchestrator (`<public>` = `ORCHIVIO_PUBLIC_URL`, 
 - Webhook-URLs brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret-Feld schickt das Secret als `?token=…` in der URL.
 - Auf dem App-weiten Weg wird der `Authorization`-Header an den Adapter weitergereicht (Jira Cloud signiert dort). Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **weder Query-Strings noch den `Authorization`-Header protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
 
+## Workflow-Dateien prüfen
+
+`orchivio` prüft Workflow-Dateien ohne Server und führt nichts aus. Ausgeführt werden Workflows noch nicht. `<dir>` enthält `workflows/` und `agents/`, Beispiele liegen in `internal/workflow/testdata/`.
+
+```sh
+go run ./cmd/orchivio workflow check <dir>            # Fehler mit Datei und Zeile
+go run ./cmd/orchivio workflow diagram <dir> <name>   # Mermaid-Diagramm
+go run ./cmd/orchivio workflow simulate <name> --case <datei> --dir <dir> [--verbose]
+```
+
+Ohne Go, mit dem Image des Orchestrators:
+
+```sh
+docker run --rm -v "$PWD:/w:ro" --entrypoint /orchivio ghcr.io/orchivio/orchestrator:main workflow check /w
+```
+
 ## Bauen und Veröffentlichen
 
 Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
