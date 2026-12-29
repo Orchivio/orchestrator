@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 
@@ -14,7 +15,8 @@ const feedbackInput = "feedback" // set by answers to a question, so always know
 type compiled struct {
 	exprs     map[*Text]*Expr
 	templates map[*Text]*Template
-	usesEvent bool // a stage reads the triggering event
+	usesEvent bool            // a stage reads the triggering event
+	noTicket  map[string]bool // stages a run without a ticket can reach
 }
 
 // scope is what the expressions at one place can see.
@@ -29,14 +31,21 @@ type scope struct {
 type scopeChecker struct {
 	checker
 	out      *compiled
-	noTicket bool // at the start
+	noTicket bool   // at the start
+	caller   string // workflow that calls without a ticket, for messages
 	inputs   *Schema
 }
 
 // checkScopes compiles every expression against what is known at its place.
-// The structure of w must be free of errors.
+// The structure of w must be free of errors. Without ticketAtStart, or if a
+// trigger may bring none, the stages have to cope with a missing ticket.
 func checkScopes(s *Set, w *Workflow, ticketAtStart bool) (*compiled, []Problem) {
-	c := &scopeChecker{checker: checker{set: s, w: w}, noTicket: !ticketAtStart, inputs: object(w.Inputs),
+	return checkScopesFrom(s, w, !ticketAtStart, "")
+}
+
+// checkScopesFrom is checkScopes naming the caller that may have no ticket.
+func checkScopesFrom(s *Set, w *Workflow, noTicket bool, caller string) (*compiled, []Problem) {
+	c := &scopeChecker{checker: checker{set: s, w: w}, noTicket: noTicket, caller: caller, inputs: object(w.Inputs),
 		out: &compiled{exprs: map[*Text]*Expr{}, templates: map[*Text]*Template{}}}
 	c.triggers()
 	for i := range w.Repos {
@@ -48,6 +57,7 @@ func checkScopes(s *Set, w *Workflow, ticketAtStart bool) (*compiled, []Problem)
 		c.edges(w.Stages[name])
 	}
 	nullable := c.stagesWithoutTicket()
+	c.out.noTicket = nullable
 	for _, name := range w.Order {
 		c.activity(w.Stages[name], nullable[name])
 	}
@@ -60,11 +70,11 @@ func checkScopes(s *Set, w *Workflow, ticketAtStart bool) (*compiled, []Problem)
 func (c *scopeChecker) triggers() {
 	for i := range c.w.Triggers {
 		t := &c.w.Triggers[i]
-		if t.Event.Value == "" {
-			continue
-		}
-		def := events[t.Event.Value]
+		def := t.def()
 		c.condition(c.scope("", false, map[string]*Schema{"ticket": ticketSchema, "event": object(def.Fields)}, !def.HasTicket), &t.If)
+		if x := c.out.exprs[&t.If]; !def.HasTicket && (x == nil || !x.GuardsTicket()) {
+			c.noTicket, c.caller = true, "" // its own fault, no need to look at callers
+		}
 	}
 }
 
@@ -208,7 +218,7 @@ func (c *scopeChecker) activity(st *Stage, noTicket bool) {
 	case st.Action != nil:
 		def := actions[st.Action.Name.Value]
 		if def.NeedsTicket && noTicket {
-			c.errorf(st.Action.Name.Line, "%s needs a ticket, but there may be none here; check ticket != null before", st.Action.Name.Value)
+			c.errorf(st.Action.Name.Line, "%s needs a ticket, but there may be none here; check ticket != null before%s", st.Action.Name.Value, c.calledBy())
 		}
 		c.with(sc, st.Action.With, def.With, st.Action.Name.Line)
 	case st.Workflow != nil:
@@ -378,8 +388,15 @@ func (c *scopeChecker) use(sc *scope, x *Expr, line int) {
 
 func (c *scopeChecker) ticketUse(x *Expr, line int) {
 	if x.NeedsTicket() {
-		c.errorf(line+x.line, "ticket may be missing here, check ticket != null first or add ??")
+		c.errorf(line+x.line, "ticket may be missing here, check ticket != null first or add ??%s", c.calledBy())
 	}
+}
+
+func (c *scopeChecker) calledBy() string {
+	if c.caller == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (called by %q)", c.caller)
 }
 
 // with returns a copy of the environment with one more variable.
