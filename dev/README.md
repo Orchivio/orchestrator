@@ -304,11 +304,21 @@ go run ./cmd/orchivio workflow diagram <dir> <name>   # Mermaid-Diagramm
 go run ./cmd/orchivio workflow simulate <name> --case <datei> --dir <dir> [--verbose]
 ```
 
-Ohne Go, mit dem Image des Orchestrators:
+Ohne Go, mit dem eigenen Image der CLI:
 
 ```sh
-docker run --rm -v "$PWD:/w:ro" --entrypoint /orchivio ghcr.io/orchivio/orchestrator:main workflow check /w
+docker run --rm -v "$PWD:/w:ro" ghcr.io/orchivio/cli:main orchivio workflow check /w
 ```
+
+In GitLab CI (`check` endet bei Fehlern mit Exit-Code 1):
+
+```yaml
+workflows:
+  image: ghcr.io/orchivio/cli:main
+  script: orchivio workflow check .
+```
+
+Tab-Completion für bash, zsh, fish und PowerShell, auch für Workflow-Namen: `orchivio completion <shell> --help` zeigt die Einrichtung. In zsh reicht `source <(orchivio completion zsh)` in der `~/.zshrc`, nach `compinit`.
 
 ## Bauen und Veröffentlichen
 
@@ -317,6 +327,7 @@ Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
 - Pull Request: Format, `go vet`, Tests (im Orchestrator auch der Ende-zu-Ende-Test).
 - Push auf `main`: zusätzlich Images für amd64 und arm64 nach `ghcr.io/orchivio/<repo>` mit den Tags `main` und `sha-<commit>`.
 - Tag `vX.Y.Z`: Images `X.Y.Z`, `X.Y` und `latest`.
+- Der Orchestrator baut aus demselben Commit zwei Images: `orchestrator` (Server) und `cli` (Kommandozeile). Ein Tag `vX.Y.Z` legt zusätzlich die CLI für Linux und macOS als Download in das GitHub-Release.
 - Contract: Tag `contract/vX.Y.Z` im Orchestrator-Repo veröffentlicht das Go-Modul `github.com/orchivio/orchestrator/contract`; Dependabot schlägt das Update in den anderen Repos vor. Lokal überschreibt `go.work` die Version, so dass Änderungen am Contract sofort überall greifen.
 
 ## Logs und Runs

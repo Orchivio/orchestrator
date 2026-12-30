@@ -1,5 +1,7 @@
 # Trunk-based: PRs run the tests; every push to main publishes :main and
-# :sha-<commit>; a tag vX.Y.Z publishes :X.Y.Z, :X.Y and :latest.
+# :sha-<commit>; a tag vX.Y.Z publishes :X.Y.Z, :X.Y and :latest. Server and
+# command line tool are separate images of the same commit; a tag also puts the
+# tool as a download into the GitHub release.
 name: CI
 
 on:
@@ -36,6 +38,11 @@ jobs:
     needs: test
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { image: orchestrator, target: "" }
+          - { image: cli, target: cli }
     permissions:
       contents: read
       packages: write
@@ -50,7 +57,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/orchivio/orchestrator
+          images: ghcr.io/orchivio/${{ matrix.image }}
           tags: |
             type=ref,event=branch
             type=sha
@@ -59,9 +66,27 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          target: ${{ matrix.target }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  release:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: scripts/build-cli.sh "$GITHUB_REF_NAME" dist
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}
