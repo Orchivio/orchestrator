@@ -36,7 +36,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		group.Args = cobra.NoArgs
 		group.RunE = func(*cobra.Command, []string) error { return errors.New("a command is missing") }
 	}
-	for _, c := range []*cobra.Command{checkCommand(), diagramCommand(), simulateCommand()} {
+	for _, c := range []*cobra.Command{checkCommand(), diagramCommand(), simulateCommand(), schemaCommand()} {
 		runE := c.RunE
 		c.RunE = func(c *cobra.Command, args []string) error {
 			started = true
@@ -64,7 +64,7 @@ func checkCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:               "check [dir]",
 		Short:             "Report mistakes in workflow files",
-		Long:              "Report mistakes in workflow files. dir contains workflows/ and agents/, default is the current directory.",
+		Long:              "Report mistakes in workflow files. dir contains workflows/, agents/ and skills/, default is the current directory.",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeDir,
 		RunE:              func(c *cobra.Command, args []string) error { return check(first(args, "."), c.OutOrStdout()) },
@@ -111,6 +111,19 @@ func simulateCommand() *cobra.Command {
 	_ = c.MarkFlagFilename("case", "yaml", "yml")
 	_ = c.MarkFlagDirname("dir")
 	return c
+}
+
+func schemaCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:       "schema <agent|workflow>",
+		Short:     "Print the JSON Schema editors use for completion",
+		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
+		ValidArgs: []string{"agent", "workflow"},
+		RunE: func(c *cobra.Command, args []string) error {
+			_, err := c.OutOrStdout().Write(workflow.JSONSchema(args[0]))
+			return err
+		},
+	}
 }
 
 func completeDir(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -179,7 +192,7 @@ func check(dir string, out io.Writer) error {
 	}
 	fmt.Fprint(out, lines(problems))
 	fmt.Fprintf(out, "%s, %s, %s\n", count(len(set.Workflows), "workflow"), count(failed, "error"), count(len(problems)-failed, "warning"))
-	fmt.Fprintln(out, "Not checked without a server: images, commands, groups, repositories.")
+	fmt.Fprintln(out, "Not checked without a server: images, commands, groups, repositories, MCP servers.")
 	if failed > 0 {
 		return errors.New("check failed")
 	}

@@ -91,11 +91,26 @@ type Text struct {
 type Set struct {
 	Workflows map[string]*Workflow
 	Agents    map[string]*Agent
+	Skills    map[string]bool
 	broken    map[string]bool // workflows with problems in the file itself
 	partial   bool            // some file has errors, so references may be missing
 }
 
-type Agent struct{ Name, File, Model, Instructions string }
+// Agent says who works; the stage says on what.
+type Agent struct {
+	Name, File, Description, Model, Instructions string
+
+	Access Text // the most a stage may ask for, empty for no limit
+	Skills []Text
+	MCP    map[string]MCPServer // by the name the project gives the server
+	broken bool                 // the file has problems
+}
+
+// MCPServer limits what an agent may use of a server.
+type MCPServer struct {
+	Tools    []string
+	AllTools bool
+}
 
 type Workflow struct {
 	Name, File string

@@ -120,9 +120,7 @@ func (c *checker) stage(st *Stage) {
 }
 
 func (c *checker) agent(a *AgentStep) {
-	if c.set.Agents[a.Agent.Value] == nil {
-		c.errorf(a.Agent.Line, "unknown agent %q, expected %s/%s.md", a.Agent.Value, agentsDir, a.Agent.Value)
-	}
+	c.access(a)
 	if a.Check && a.Result != nil {
 		c.errorf(a.Agent.Line, "check and result exclude each other: check has a fixed result")
 	}
@@ -137,6 +135,21 @@ func (c *checker) agent(a *AgentStep) {
 		c.errorf(a.Repos.Line, "repos of an agent can only be %q", ReposAll)
 	case a.Access.Value != AccessRead:
 		c.errorf(a.Repos.Line, "repos: all needs access: read")
+	}
+}
+
+// access checks the stage against the limit its agent sets.
+func (c *checker) access(a *AgentStep) {
+	def := c.set.Agents[a.Agent.Value]
+	c.unusable = c.unusable || a.Access.Value == "" // the fields of the result depend on it
+	switch {
+	case def == nil:
+		c.errorf(a.Agent.Line, "unknown agent %q, expected %s/%s.yaml", a.Agent.Value, agentsDir, a.Agent.Value)
+	case def.broken:
+	case a.Access.Value == "":
+		c.errorf(a.Agent.Line, "access is required, neither this stage nor %s sets it", def.File)
+	case def.Access.Value != "" && slices.Index(accessLevels, a.Access.Value) > slices.Index(accessLevels, def.Access.Value):
+		c.errorf(a.Access.Line, "access: %s is more than %s allows (%s)", a.Access.Value, def.File, def.Access.Value)
 	}
 }
 

@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,6 @@ func TestParseRejects(t *testing.T) {
 		"if and else":            {stage("    next: [{ if: 'true', to: end, else: end }]\n"), `5: error: either if and to, or else`},
 		"if without to":          {stage("    next: [{ if: 'true' }]\n"), `5: error: either if and to, or else`},
 		"bad access":             {stage("    agent: dev\n    access: rw\n    prompt: hi\n"), `6: error: access must be none, read or write`},
-		"missing access":         {stage("    agent: dev\n    prompt: hi\n"), `5: error: access must be none, read or write`},
 		"missing prompt":         {stage("    agent: dev\n    access: read\n"), `5: error: prompt is required`},
 		"bad timeout":            {stage("    run: { commands: [ls], timeout: 20x }\n"), `5: error: invalid duration "20x"`},
 		"allow everyone":         {"apiVersion: orchivio/v1\ntriggers:\n  - event: ticket.assigned\n    allow: everyone\nstart: a\nstages:\n  a: {}\n", `4: error: allow must be a list of groups or "anyone"`},
@@ -147,22 +147,45 @@ func TestParseKeepsLiteralTypes(t *testing.T) {
 }
 
 func TestParseAgent(t *testing.T) {
-	a, ps := ParseAgent("agents/dev.md", []byte("---\nmodel: opus\n---\nDo it.\n"))
+	a, ps := ParseAgent("agents/dev.yaml", []byte(`apiVersion: orchivio/v1
+description: Writes code
+model: opus
+access: read
+skills: [java-style, tests]
+mcp:
+  sonar: { tools: [search_issues, get_rule] }
+  docs: { tools: all }
+instructions: |
+  Do it.
+`))
 	wantProblems(t, ps)
-	if a.Name != "dev" || a.Model != "opus" || a.Instructions != "Do it.\n" {
+	want := &Agent{Name: "dev", File: "agents/dev.yaml", Description: "Writes code", Model: "opus", Access: Text{"read", 4},
+		Skills:       []Text{{"java-style", 5}, {"tests", 5}},
+		MCP:          map[string]MCPServer{"sonar": {Tools: []string{"search_issues", "get_rule"}}, "docs": {AllTools: true}},
+		Instructions: "Do it.\n"}
+	if !reflect.DeepEqual(a, want) {
 		t.Errorf("agent = %+v", a)
 	}
-	a, ps = ParseAgent("agents/dev.md", []byte("Do it.\r\n"))
-	wantProblems(t, ps)
-	if a.Model != "" || a.Instructions != "Do it.\n" {
-		t.Errorf("agent = %+v", a)
+	const min = "apiVersion: orchivio/v1\ninstructions: Do it.\n"
+	if _, ps = ParseAgent("agents/dev.yaml", []byte(min)); len(ps) != 0 {
+		t.Errorf("minimal agent: %v", ps)
 	}
 	for doc, want := range map[string]string{
-		"---\nmodle: x\n---\nDo it.\n": `2: error: unknown field "modle"`,
-		"---\nmodel: x\n---\n\n":       `1: error: instructions are empty`,
-		"---\nmodel: x\nDo it.\n":      `1: error: front matter is not closed`,
+		min + "modle: x\n":                               `3: error: unknown field "modle"`,
+		min + "access: rw\n":                             `3: error: access must be none, read or write`,
+		min + "skills: [a, a]\n":                         `3: error: skill "a" is listed twice`,
+		min + "mcp: { sonar: {} }\n":                     `3: error: tools is required`,
+		min + "mcp: { sonar: { tools: [] } }\n":          `3: error: tools must be a list of tools or "all"`,
+		min + "mcp: { sonar: { tools: any } }\n":         `3: error: tools must be a list of tools or "all"`,
+		min + "mcp: { sonar: { url: x, tools: all } }\n": `3: error: unknown field "url"`,
+		"instructions: hi\n":                             `1: error: apiVersion must be`,
+		"apiVersion: orchivio/v1\n":                      `1: error: instructions is required`,
+		"Do it.\n":                                       `1: error: must be a mapping`,
 	} {
-		_, ps = ParseAgent("agents/dev.md", []byte(doc))
+		a, ps = ParseAgent("agents/dev.yaml", []byte(doc))
 		wantProblems(t, ps, want)
+		if !a.broken {
+			t.Errorf("%q: not marked as broken", doc)
+		}
 	}
 }

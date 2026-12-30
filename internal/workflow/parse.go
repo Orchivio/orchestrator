@@ -26,6 +26,7 @@ var (
 	daysPattern     = regexp.MustCompile(`^([0-9]{1,3})d$`)
 	yamlLinePattern = regexp.MustCompile(`^yaml: line (\d+): `)
 
+	accessLevels   = []string{AccessNone, AccessRead, AccessWrite} // each includes the ones before
 	reservedStages = []string{TargetEnd, TargetFail, TargetAsk}
 	reservedWords  = []string{"in", "true", "false", "null"} // CEL cannot select these
 	schemaTypes    = []string{"string", "integer", "number", "boolean", "array", "repo"}
@@ -85,32 +86,81 @@ func ParseWorkflow(file string, data []byte) (*Workflow, []Problem) {
 	return w, p.problems
 }
 
-// ParseAgent reads one agent file: optional YAML front matter, then the
-// instructions as Markdown.
+// ParseAgent reads one agent file. The agent is incomplete if there are
+// problems.
 func ParseAgent(file string, data []byte) (*Agent, []Problem) {
 	p := &parser{file: file}
 	a := &Agent{Name: baseName(file), File: file}
-	body := strings.ReplaceAll(string(data), "\r\n", "\n")
-	if rest, ok := strings.CutPrefix(body, "---\n"); ok {
-		front, after, closed := strings.Cut("\n"+rest, "\n---\n")
-		if !closed {
-			p.errorf(1, "front matter is not closed with ---")
-			return a, p.problems
-		}
-		body = after
-		// front starts with the newline that replaces the opening ---, so
-		// line numbers match the file.
-		if strings.TrimSpace(front) != "" {
-			if root := p.document([]byte(front)); root != nil {
-				p.fields(root, handlers{"model": func(n *yaml.Node) { a.Model = p.text(n).Value }})
-			}
-		}
+	if root := p.document(data); root != nil {
+		p.agentFile(root, a)
 	}
-	if strings.TrimSpace(body) == "" {
-		p.errorf(1, "instructions are empty")
-	}
-	a.Instructions = body
+	a.broken = len(p.problems) > 0
+	sortProblems(p.problems)
 	return a, p.problems
+}
+
+func (p *parser) agentFile(root *yaml.Node, a *Agent) {
+	version := Text{Line: root.Line}
+	seen := p.fields(root, handlers{
+		"apiVersion":   func(n *yaml.Node) { version = p.text(n) },
+		"description":  func(n *yaml.Node) { a.Description = p.text(n).Value },
+		"model":        func(n *yaml.Node) { a.Model = p.text(n).Value },
+		"access":       func(n *yaml.Node) { a.Access = p.access(n) },
+		"skills":       func(n *yaml.Node) { a.Skills = p.skills(n) },
+		"mcp":          func(n *yaml.Node) { a.MCP = p.mcp(n) },
+		"instructions": func(n *yaml.Node) { a.Instructions = p.text(n).Value },
+	})
+	if seen == nil {
+		return
+	}
+	if version.Value != APIVersion {
+		p.errorf(version.Line, "apiVersion must be %q", APIVersion)
+	}
+	if seen["instructions"] == nil {
+		p.errorf(root.Line, "instructions is required")
+	}
+}
+
+func (p *parser) access(n *yaml.Node) Text {
+	t := p.text(n)
+	if !slices.Contains(accessLevels, t.Value) {
+		p.errorf(t.Line, "access must be none, read or write")
+	}
+	return t
+}
+
+func (p *parser) skills(n *yaml.Node) []Text {
+	var out []Text
+	p.each(n, func(n *yaml.Node) {
+		t := p.text(n)
+		if slices.ContainsFunc(out, func(o Text) bool { return o.Value == t.Value }) {
+			p.errorf(n.Line, "skill %q is listed twice", t.Value)
+		}
+		out = append(out, t)
+	})
+	return out
+}
+
+func (p *parser) mcp(n *yaml.Node) map[string]MCPServer {
+	out := map[string]MCPServer{}
+	p.entries(n, func(key, n *yaml.Node) {
+		var m MCPServer
+		seen := p.fields(n, handlers{"tools": func(n *yaml.Node) {
+			switch {
+			case n.Kind == yaml.ScalarNode && n.Value == "all":
+				m.AllTools = true
+			case n.Kind != yaml.SequenceNode || len(n.Content) == 0:
+				p.errorf(n.Line, `tools must be a list of tools or "all"`)
+			default:
+				m.Tools = p.names(n)
+			}
+		}})
+		if seen != nil && seen["tools"] == nil {
+			p.errorf(key.Line, "tools is required")
+		}
+		out[key.Value] = m
+	})
+	return out
 }
 
 func baseName(file string) string {
@@ -529,7 +579,7 @@ func (p *parser) stageShape(st *Stage, seen map[string]*yaml.Node) bool {
 func (p *parser) agentHandlers(a *AgentStep) handlers {
 	return handlers{
 		"agent":  func(n *yaml.Node) { a.Agent = p.text(n) },
-		"access": func(n *yaml.Node) { a.Access = p.text(n) },
+		"access": func(n *yaml.Node) { a.Access = p.access(n) },
 		"prompt": func(n *yaml.Node) { a.Prompt = p.text(n) },
 		"result": func(n *yaml.Node) { a.Result = p.schemas(n, false) },
 		"check":  func(n *yaml.Node) { a.Check = p.boolean(n) },
@@ -537,13 +587,6 @@ func (p *parser) agentHandlers(a *AgentStep) handlers {
 }
 
 func (p *parser) agentShape(a *AgentStep, seen map[string]*yaml.Node) {
-	if !slices.Contains([]string{AccessNone, AccessRead, AccessWrite}, a.Access.Value) {
-		line := a.Access.Line
-		if seen["access"] == nil {
-			line = seen["agent"].Line
-		}
-		p.errorf(line, "access must be none, read or write")
-	}
 	if seen["prompt"] == nil && !a.Check { // a check has a built-in task: review the change
 		p.errorf(seen["agent"].Line, "prompt is required")
 	}

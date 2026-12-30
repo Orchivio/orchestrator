@@ -29,8 +29,8 @@ stages:
 
   reviews:
     parallel:
-      quality: { agent: reviewer, access: read, check: true }
-      security: { agent: security-reviewer, access: read, check: true }
+      quality: { agent: reviewer, check: true }
+      security: { agent: security-reviewer, check: true }
     next:
       - if: results.all(r, r.passed)
         to: openPr

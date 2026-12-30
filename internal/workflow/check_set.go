@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -18,6 +19,7 @@ type Program struct {
 // the file itself. The program is nil if there is any error, also from loading.
 func Check(s *Set) (*Program, []Problem) {
 	c := &setChecker{set: s, code: map[string]*compiled{}}
+	c.skills()
 	checked := map[string]*checker{} // workflows whose expressions can be checked
 	names := slices.DeleteFunc(sortedKeys(s.Workflows), func(n string) bool { return s.broken[n] })
 	for _, name := range names {
@@ -54,6 +56,18 @@ type setChecker struct {
 func (c *setChecker) on(w *Workflow) *checker { return &checker{set: c.set, w: w} }
 
 func (c *setChecker) add(ch *checker) { c.problems = append(c.problems, ch.problems...) }
+
+func (c *setChecker) skills() {
+	for _, name := range sortedKeys(c.set.Agents) {
+		a := c.set.Agents[name]
+		for _, skill := range a.Skills {
+			if !c.set.Skills[skill.Value] {
+				c.problems = append(c.problems, Problem{File: a.File, Line: skill.Line,
+					Message: fmt.Sprintf("unknown skill %q, expected %s/%s/%s", skill.Value, skillsDir, skill.Value, skillFile)})
+			}
+		}
+	}
+}
 
 // callStages returns the stages that call an existing, readable workflow.
 func (c *setChecker) callStages(w *Workflow) []*Stage {

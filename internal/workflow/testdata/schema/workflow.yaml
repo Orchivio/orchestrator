@@ -1,0 +1,56 @@
+# Uses every field of the format; it only has to parse.
+apiVersion: orchivio/v1
+triggers:
+  - { event: ticket.assigned, if: '"bug" in ticket.labels', allow: [developers] }
+  - { event: ticket.commented, allow: anyone }
+  - { cron: "0 3 * * 1", timezone: Europe/Berlin }
+inputs:
+  task: { type: string, enum: [a, b], default: a }
+  entries: { type: array, items: { name: { type: string }, n: { type: number } } }
+  names: { type: array, items: { type: string } }
+  target: { type: repo }
+repos:
+  - { repo: acme/web, if: '"web" in ticket.labels' }
+  - { else: ask }
+start: branch
+stages:
+  branch:
+    next: [{ if: true, to: agent }, { else: end }]
+  agent:
+    agent: dev
+    access: read
+    prompt: hi
+    check: false
+    repos: all
+    result: { size: { type: string, enum: [s, l] }, ok: { type: boolean }, n: { type: integer } }
+    next:
+      - { if: result.ok, to: agent, with: { feedback: x, n: 1, l: [a] }, maxAttempts: 3, onExhausted: ask }
+      - { else: container }
+  container:
+    run: { image: java21-maven3, use: maven-verify, repo: acme/web, with: { goal: x }, env: { A: 1 }, commands: [ls], timeout: 20m }
+    next: [{ else: call }]
+  act:
+    action: ticket.comment
+    with: { text: hi }
+    next: [{ else: end }]
+  call:
+    workflow: build
+    with: { task: x }
+    repos: "${{ e.repo }}"
+    forEach: inputs.entries
+    as: e
+    key: e.name
+    maxItems: 5
+    maxParallel: 2
+    next: [{ else: both }]
+  both:
+    parallel:
+      quality: { agent: reviewer, access: read, prompt: hi, check: true }
+      facts: { agent: reviewer, result: { x: { type: string } }, prompt: hi }
+      tests: { run: { commands: [ls] } }
+    next: [{ else: wait }]
+  wait:
+    waitFor:
+      - { event: ticket.commented, if: event.mentionsBot, allow: [leads], to: agent, with: { a: b }, maxAttempts: 2, onExhausted: fail }
+    timeout: 14d
+    onTimeout: fail

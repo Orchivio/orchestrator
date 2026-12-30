@@ -1,0 +1,583 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Orchivio workflow",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "start",
+    "stages"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "orchivio/v1"
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/trigger"
+      },
+      "description": "What starts the workflow. Without triggers it can only be called."
+    },
+    "inputs": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/inputFields"
+        }
+      ],
+      "description": "Values a calling workflow passes, readable as inputs.<name>."
+    },
+    "repos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/repoRule"
+      },
+      "description": "Which repositories of the project a run uses."
+    },
+    "start": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name of the first stage."
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/stage"
+      }
+    }
+  },
+  "definitions": {
+    "text": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ]
+    },
+    "values": {
+      "type": "object"
+    },
+    "event": {
+      "enum": [
+        "ticket.assigned",
+        "ticket.commented",
+        "ticket.status_changed",
+        "pr.commented",
+        "pr.approved"
+      ]
+    },
+    "action": {
+      "enum": [
+        "ticket.comment",
+        "ticket.set_status",
+        "pr.open",
+        "pr.comment",
+        "pr.merge"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A stage, or end, fail or ask."
+    },
+    "condition": {
+      "type": [
+        "string",
+        "boolean"
+      ],
+      "description": "CEL expression, without ${{ }}."
+    },
+    "allow": {
+      "description": "Groups whose members may do this, or anyone.",
+      "anyOf": [
+        {
+          "const": "anyone"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "minItems": 1
+        }
+      ]
+    },
+    "inputFields": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "array",
+              "repo"
+            ]
+          },
+          "enum": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Allowed values of a string."
+          },
+          "items": {
+            "type": "object",
+            "description": "Of an array: a type, or the fields of an object."
+          },
+          "default": {
+            "description": "Makes the input optional."
+          }
+        }
+      }
+    },
+    "resultFields": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "array",
+              "repo"
+            ]
+          },
+          "enum": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Allowed values of a string."
+          },
+          "items": {
+            "type": "object",
+            "description": "Of an array: a type, or the fields of an object."
+          }
+        }
+      }
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "event"
+          ]
+        },
+        {
+          "required": [
+            "cron"
+          ]
+        }
+      ],
+      "properties": {
+        "event": {
+          "$ref": "#/definitions/event"
+        },
+        "if": {
+          "$ref": "#/definitions/condition"
+        },
+        "allow": {
+          "$ref": "#/definitions/allow"
+        },
+        "cron": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Five fields like \"0 3 * * 1\"."
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Like Europe/Berlin."
+        }
+      }
+    },
+    "repoRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "repo"
+          ]
+        },
+        {
+          "required": [
+            "else"
+          ]
+        }
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Repository of the project."
+        },
+        "if": {
+          "$ref": "#/definitions/condition"
+        },
+        "else": {
+          "type": "string",
+          "minLength": 1,
+          "description": "If no rule matches."
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "if",
+            "to"
+          ]
+        },
+        {
+          "required": [
+            "else"
+          ]
+        }
+      ],
+      "properties": {
+        "if": {
+          "$ref": "#/definitions/condition"
+        },
+        "to": {
+          "$ref": "#/definitions/target"
+        },
+        "else": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/target"
+            }
+          ],
+          "description": "Where to go if nothing above matches."
+        },
+        "with": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/values"
+            }
+          ],
+          "description": "Input for the target, readable as input.<name>."
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How often this step may be taken per run."
+        },
+        "onExhausted": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/target"
+            }
+          ],
+          "description": "Where to go after maxAttempts."
+        }
+      }
+    },
+    "waitEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "to"
+      ],
+      "properties": {
+        "event": {
+          "$ref": "#/definitions/event"
+        },
+        "if": {
+          "$ref": "#/definitions/condition"
+        },
+        "allow": {
+          "$ref": "#/definitions/allow"
+        },
+        "to": {
+          "$ref": "#/definitions/target"
+        },
+        "with": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/values"
+            }
+          ],
+          "description": "Input for the target, readable as input.<name>."
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How often this step may be taken per run."
+        },
+        "onExhausted": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/target"
+            }
+          ],
+          "description": "Where to go after maxAttempts."
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Entry of the image catalog, default is the image of the project."
+        },
+        "use": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Ready-made command of the catalog."
+        },
+        "with": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/values"
+            }
+          ],
+          "description": "Inputs of use."
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "minItems": 1,
+          "description": "Own shell commands."
+        },
+        "env": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/values"
+            }
+          ],
+          "description": "Environment of commands."
+        },
+        "repo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Repository to run in."
+        },
+        "timeout": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Like 20m."
+        }
+      }
+    },
+    "branch": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "agent"
+          ]
+        },
+        {
+          "required": [
+            "run"
+          ]
+        }
+      ],
+      "properties": {
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File name in agents/ without .yaml."
+        },
+        "access": {
+          "enum": [
+            "none",
+            "read",
+            "write"
+          ],
+          "description": "Access to the code, at most what the agent allows. Default is the access of the agent."
+        },
+        "prompt": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/text"
+            }
+          ],
+          "description": "The task. May contain ${{ }}."
+        },
+        "check": {
+          "type": "boolean",
+          "description": "Review with the fixed result passed and findings."
+        },
+        "result": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/resultFields"
+            }
+          ],
+          "description": "Fields the agent has to return."
+        },
+        "run": {
+          "$ref": "#/definitions/run"
+        }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File name in agents/ without .yaml."
+        },
+        "access": {
+          "enum": [
+            "none",
+            "read",
+            "write"
+          ],
+          "description": "Access to the code, at most what the agent allows. Default is the access of the agent."
+        },
+        "prompt": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/text"
+            }
+          ],
+          "description": "The task. May contain ${{ }}."
+        },
+        "check": {
+          "type": "boolean",
+          "description": "Review with the fixed result passed and findings."
+        },
+        "result": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/resultFields"
+            }
+          ],
+          "description": "Fields the agent has to return."
+        },
+        "run": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/run"
+            }
+          ],
+          "description": "Commands in a container."
+        },
+        "action": {
+          "$ref": "#/definitions/action"
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Workflow to call."
+        },
+        "parallel": {
+          "type": "object",
+          "description": "Branches that run at the same time, without write access.",
+          "additionalProperties": {
+            "$ref": "#/definitions/branch"
+          }
+        },
+        "waitFor": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/waitEdge"
+          },
+          "minItems": 1,
+          "description": "Events to wait for."
+        },
+        "with": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/values"
+            }
+          ],
+          "description": "Values for the action or the called workflow."
+        },
+        "repos": {
+          "type": "string",
+          "minLength": 1,
+          "description": "For an agent: all. For a called workflow: its repositories."
+        },
+        "forEach": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Expression with a list; the workflow runs once per entry."
+        },
+        "as": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the entry in expressions."
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Expression with a unique name of the entry."
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "More entries are left out."
+        },
+        "maxParallel": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Runs at the same time, default is 1."
+        },
+        "timeout": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Like 14d."
+        },
+        "onTimeout": {
+          "$ref": "#/definitions/target"
+        },
+        "next": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/edge"
+          },
+          "description": "The first entry that matches decides."
+        }
+      }
+    }
+  }
+}

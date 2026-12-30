@@ -11,7 +11,7 @@ import (
 // The agent "dev" exists.
 func checkFiles(t *testing.T, files map[string]string) (*Program, []Problem) {
 	t.Helper()
-	fsys := fstest.MapFS{"agents/dev.md": {Data: []byte("Do it.\n")}}
+	fsys := fstest.MapFS{"agents/dev.yaml": {Data: []byte("apiVersion: orchivio/v1\ninstructions: Do it.\n")}}
 	for name, body := range files {
 		fsys["workflows/"+name+".yaml"] = &fstest.MapFile{Data: []byte("apiVersion: orchivio/v1\n" + body)}
 	}

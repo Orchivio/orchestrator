@@ -33,7 +33,7 @@ func TestCheck(t *testing.T) {
 		dir, want string
 		code      int
 	}{
-		"examples":  {examples, "9 workflows, 0 errors, 1 warning\nNot checked without a server: images, commands, groups, repositories.\n", 0},
+		"examples":  {examples, "9 workflows, 0 errors, 1 warning\nNot checked without a server: images, commands, groups, repositories, MCP servers.\n", 0},
 		"broken":    {broken, "workflows/a.yaml:1: error: apiVersion", 1},
 		"empty":     {t.TempDir(), "no workflows found", 1},
 		"missing":   {missing, missing, 1},
@@ -144,5 +144,19 @@ func TestVersionAndHelp(t *testing.T) {
 	}
 	if code, out, _ := exec(t, "workflow", "--help"); code != 0 || !strings.Contains(out, "simulate") {
 		t.Errorf("code %d, %q", code, out)
+	}
+}
+
+func TestSchema(t *testing.T) {
+	for _, name := range []string{"agent", "workflow"} {
+		if code, out, _ := exec(t, "workflow", "schema", name); code != 0 || !strings.HasPrefix(out, "{") {
+			t.Errorf("%s: code %d, %q", name, code, out)
+		}
+	}
+	if code, _, errOut := exec(t, "workflow", "schema", "nope"); code != 2 || !strings.Contains(errOut, `"nope"`) {
+		t.Errorf("code %d, %q", code, errOut)
+	}
+	if _, out, _ := exec(t, "__complete", "workflow", "schema", ""); !strings.HasPrefix(out, "agent\nworkflow\n:4\n") {
+		t.Errorf("completion = %q", out)
 	}
 }

@@ -296,7 +296,7 @@ Alle Webhooks gehen über den Orchestrator (`<public>` = `ORCHIVIO_PUBLIC_URL`, 
 
 ## Workflow-Dateien prüfen
 
-`orchivio` prüft Workflow-Dateien ohne Server und führt nichts aus. Ausgeführt werden Workflows noch nicht. `<dir>` enthält `workflows/` und `agents/`, Beispiele liegen in `internal/workflow/testdata/`.
+`orchivio` prüft Workflow-Dateien ohne Server und führt nichts aus. Ausgeführt werden Workflows noch nicht. `<dir>` enthält `workflows/`, `agents/` und bei Bedarf `skills/`, Beispiele liegen in `internal/workflow/testdata/`.
 
 ```sh
 go run ./cmd/orchivio workflow check <dir>            # Fehler mit Datei und Zeile
@@ -316,6 +316,16 @@ In GitLab CI (`check` endet bei Fehlern mit Exit-Code 1):
 workflows:
   image: ghcr.io/orchivio/cli:main
   script: orchivio workflow check .
+```
+
+Damit der Editor Felder vorschlägt (VS Code mit der YAML-Erweiterung von Red Hat, IntelliJ), das Schema ablegen und in der ersten Zeile der Datei nennen, für Agents entsprechend `schema agent`:
+
+```sh
+orchivio workflow schema workflow > workflow.schema.json
+```
+
+```yaml
+# yaml-language-server: $schema=../workflow.schema.json
 ```
 
 Tab-Completion für bash, zsh, fish und PowerShell, auch für Workflow-Namen: `orchivio completion <shell> --help` zeigt die Einrichtung. In zsh reicht `source <(orchivio completion zsh)` in der `~/.zshrc`, nach `compinit`.
