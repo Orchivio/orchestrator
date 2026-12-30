@@ -127,3 +127,12 @@ func TestCaseRejectsNonTextKeys(t *testing.T) {
 	_, ps := ParseCase("c", []byte("inputs: {}\nticket: { ref: A-1, 1: x }\n"))
 	wantProblems(t, ps, "2: error: field names must be plain text")
 }
+
+// a ?? "" == "x" means a ?? ("" == "x"), which is a text at run time.
+func TestConditionChecksEveryPartOfCoalesce(t *testing.T) {
+	doc := func(cond string) string {
+		return onAssigned + "  a:\n    action: pr.merge\n    next:\n      - if: '" + cond + "'\n        to: end\n      - else: end\n"
+	}
+	wantProblems(t, scopeProblems(t, doc(`ticket.status ?? "" == "Test"`), true), "8: error: if must be true or false, but ticket.status is string")
+	wantProblems(t, scopeProblems(t, doc(`ticket.status == "Test" ?? false`), true))
+}

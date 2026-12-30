@@ -333,8 +333,18 @@ func (v Value) checkLiteral(name string, s *Schema) error {
 }
 
 func (c *scopeChecker) condition(sc *scope, t *Text) {
-	if x := c.expr(sc, t); x != nil && !fits(kind("boolean"), x.Type()) {
-		c.errorf(t.Line, "if must be true or false, is %s", x.Type())
+	x := c.expr(sc, t)
+	if x == nil {
+		return
+	}
+	for _, p := range x.parts {
+		switch out := p.ast.OutputType(); {
+		case fits(kind("boolean"), out):
+		case len(x.parts) == 1:
+			c.errorf(t.Line, "if must be true or false, is %s", out)
+		default:
+			c.errorf(t.Line, "if must be true or false, but %s is %s", strings.TrimSpace(p.ast.Source().Content()), out)
+		}
 	}
 }
 
