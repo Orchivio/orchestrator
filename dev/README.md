@@ -315,18 +315,19 @@ In GitLab CI (`check` endet bei Fehlern mit Exit-Code 1):
 ```yaml
 workflows:
   image: ghcr.io/orchivio/cli:main
+  variables: { ORCHIVIO_URL: "https://orchivio.example.com" }   # optional, siehe unten
   script: orchivio workflow check .
 ```
 
-Damit der Editor Felder vorschlägt (VS Code mit der YAML-Erweiterung von Red Hat, IntelliJ), das Schema ablegen und in der ersten Zeile der Datei nennen, für Agents entsprechend `schema agent`:
-
-```sh
-orchivio workflow schema workflow > workflow.schema.json
-```
+Damit der Editor Felder vorschlägt (VS Code mit der YAML-Erweiterung von Red Hat, IntelliJ), das Schema in der ersten Zeile der Datei nennen. Der Orchestrator liefert es ohne Anmeldung aus, für Agents als `agent.schema.json`:
 
 ```yaml
-# yaml-language-server: $schema=../workflow.schema.json
+# yaml-language-server: $schema=http://localhost:8088/schemas/workflow.schema.json
 ```
+
+Ohne Server geht dieselbe Datei von GitHub (`https://raw.githubusercontent.com/Orchivio/orchestrator/main/internal/workflow/schema/workflow.schema.json`, statt `main` auch ein Tag) oder aus `orchivio workflow schema workflow`.
+
+Die CLI vergleicht vor jedem Befehl ihre Version mit der des Servers (`GET /version`). Dessen Adresse steht in `ORCHIVIO_URL` oder `--server`. Bei verschiedenen Versionen bricht sie mit Exit-Code 1 ab; ohne Adresse oder Antwort gibt sie einen Hinweis auf stderr aus und läuft weiter. Images von `main` tragen den Commit als Version, `go run` und lokale Builds `dev`. Ein mit `go run` gestarteter Befehl passt deshalb nicht zu einem veröffentlichten Server: dann `ORCHIVIO_URL` weglassen.
 
 Tab-Completion für bash, zsh, fish und PowerShell, auch für Workflow-Namen: `orchivio completion <shell> --help` zeigt die Einrichtung. In zsh reicht `source <(orchivio completion zsh)` in der `~/.zshrc`, nach `compinit`.
 

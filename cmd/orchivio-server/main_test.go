@@ -39,3 +39,14 @@ func TestOpenRunsRouteIsGone(t *testing.T) {
 		t.Errorf("code = %d, body %s", rec.Code, rec.Body)
 	}
 }
+
+func TestMuxServesVersionAndSchemas(t *testing.T) {
+	mux := newMux(nil, nil, nil, slog.Default())
+	for _, path := range []string{"/version", "/schemas/agent.schema.json"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: code %d", path, rec.Code)
+		}
+	}
+}

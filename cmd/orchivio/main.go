@@ -1,5 +1,5 @@
-// Command orchivio checks, draws and simulates workflow files. It needs no
-// server and runs nothing.
+// Command orchivio checks, draws and simulates workflow files. It runs nothing
+// and needs no server, but refuses to work beside one of another version.
 package main
 
 import (
@@ -21,8 +21,6 @@ const (
 	exitUsage
 )
 
-var version = "dev" // set by the build
-
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -31,6 +29,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	started := false // errors before a command starts are wrong usage
 	root := &cobra.Command{Use: "orchivio", Short: "Command line tool for Orchivio", Version: version,
 		SilenceErrors: true, SilenceUsage: true}
+	var server string
+	root.PersistentFlags().StringVar(&server, "server", "", "address of the Orchivio server, default is $"+serverVar)
 	wf := &cobra.Command{Use: "workflow", Short: "Check, draw and simulate workflow files"}
 	for _, group := range []*cobra.Command{root, wf} {
 		group.Args = cobra.NoArgs
@@ -40,6 +40,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		runE := c.RunE
 		c.RunE = func(c *cobra.Command, args []string) error {
 			started = true
+			if !c.Flags().Changed("server") {
+				server = os.Getenv(serverVar)
+			}
+			if err := compareVersion(server, stderr); err != nil {
+				return err
+			}
 			return runE(c, args)
 		}
 		wf.AddCommand(c)

@@ -67,7 +67,8 @@ jobs:
         with:
           context: .
           target: ${{ matrix.target }}
-          build-args: VERSION=${{ steps.meta.outputs.version }}
+          # Not "main": tool and server compare their versions.
+          build-args: VERSION=${{ github.ref_type == 'tag' && steps.meta.outputs.version || github.sha }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
