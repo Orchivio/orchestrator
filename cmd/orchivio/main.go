@@ -4,12 +4,13 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/spf13/cobra"
 
 	"github.com/orchivio/orchestrator/internal/workflow"
 )
@@ -20,55 +21,116 @@ const (
 	exitUsage
 )
 
-const usage = `Usage:
-  orchivio workflow check [dir]
-  orchivio workflow diagram [dir] [name]
-  orchivio workflow simulate <name> --case <file> [--dir <dir>] [--verbose]
-
-dir contains workflows/ and agents/, default is the current directory.
-`
-
-var errUsage = errors.New("usage")
+var version = "dev" // set by the build
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	commands := map[string]func([]string, io.Writer) error{"check": check, "diagram": diagram, "simulate": simulate}
-	err := errUsage
-	if len(args) >= 2 && args[0] == "workflow" && commands[args[1]] != nil {
-		err = commands[args[1]](args[2:], stdout)
+	started := false // errors before a command starts are wrong usage
+	root := &cobra.Command{Use: "orchivio", Short: "Command line tool for Orchivio", Version: version,
+		SilenceErrors: true, SilenceUsage: true}
+	wf := &cobra.Command{Use: "workflow", Short: "Check, draw and simulate workflow files"}
+	for _, group := range []*cobra.Command{root, wf} {
+		group.Args = cobra.NoArgs
+		group.RunE = func(*cobra.Command, []string) error { return errors.New("a command is missing") }
 	}
+	for _, c := range []*cobra.Command{checkCommand(), diagramCommand(), simulateCommand()} {
+		runE := c.RunE
+		c.RunE = func(c *cobra.Command, args []string) error {
+			started = true
+			return runE(c, args)
+		}
+		wf.AddCommand(c)
+	}
+	root.AddCommand(wf)
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	c, err := root.ExecuteC()
 	switch {
 	case err == nil:
 		return exitOK
-	case errors.Is(err, errUsage):
-		fmt.Fprint(stderr, usage)
-		return exitUsage
+	case started:
+		fmt.Fprintln(stderr, err)
+		return exitFailed
 	}
-	fmt.Fprintln(stderr, err)
-	return exitFailed
+	fmt.Fprintf(stderr, "%v\n\n%s", err, c.UsageString())
+	return exitUsage
 }
 
-// parse returns the arguments that are not flags; flags may stand anywhere.
-func parse(fs *flag.FlagSet, args []string, atMost int) ([]string, error) {
-	fs.SetOutput(io.Discard)
-	var rest []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, fmt.Errorf("%w: %w", errUsage, err)
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		rest = append(rest, fs.Arg(0))
-		args = fs.Args()[1:]
+func checkCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:               "check [dir]",
+		Short:             "Report mistakes in workflow files",
+		Long:              "Report mistakes in workflow files. dir contains workflows/ and agents/, default is the current directory.",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeDir,
+		RunE:              func(c *cobra.Command, args []string) error { return check(first(args, "."), c.OutOrStdout()) },
 	}
-	if len(rest) > atMost {
-		return nil, errUsage
+}
+
+func diagramCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "diagram [dir] [workflow]",
+		Short: "Print workflows as Mermaid diagrams",
+		Args:  cobra.MaximumNArgs(2),
+		ValidArgsFunction: func(c *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+			if len(args) == 1 {
+				return workflowNames(args[0], typed), cobra.ShellCompDirectiveNoFileComp
+			}
+			return completeDir(c, args, typed)
+		},
+		RunE: func(c *cobra.Command, args []string) error { return diagram(args, c.OutOrStdout()) },
 	}
-	return rest, nil
+}
+
+func simulateCommand() *cobra.Command {
+	var file, dir string
+	var verbose bool
+	c := &cobra.Command{
+		Use:   "simulate <workflow> --case <file>",
+		Short: "Walk through a workflow with made-up results",
+		Args:  cobra.ExactArgs(1),
+		ValidArgsFunction: func(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			return workflowNames(dir, typed), cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(c *cobra.Command, args []string) error {
+			return simulate(args[0], file, dir, verbose, c.OutOrStdout())
+		},
+	}
+	c.Flags().StringVar(&file, "case", "", "file with the event and the result of each stage")
+	c.Flags().StringVar(&dir, "dir", ".", "directory with workflows/ and agents/")
+	c.Flags().BoolVar(&verbose, "verbose", false, "show prompts and texts")
+	// These only fail for flags that do not exist.
+	_ = c.MarkFlagRequired("case")
+	_ = c.MarkFlagFilename("case", "yaml", "yml")
+	_ = c.MarkFlagDirname("dir")
+	return c
+}
+
+func completeDir(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return nil, cobra.ShellCompDirectiveFilterDirs
+}
+
+// workflowNames completes names, also from files that have mistakes.
+func workflowNames(dir, typed string) []string {
+	set, _ := workflow.Load(os.DirFS(dir))
+	var names []string
+	for name := range set.Workflows {
+		if strings.HasPrefix(name, typed) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 func load(dir string) (*workflow.Set, *workflow.Program, []workflow.Problem, error) {
@@ -104,12 +166,8 @@ func lines(problems []workflow.Problem) string {
 	return b.String()
 }
 
-func check(args []string, out io.Writer) error {
-	rest, err := parse(flag.NewFlagSet("check", flag.ContinueOnError), args, 1)
-	if err != nil {
-		return err
-	}
-	set, _, problems, err := load(first(rest, "."))
+func check(dir string, out io.Writer) error {
+	set, _, problems, err := load(dir)
 	if err != nil {
 		return err
 	}
@@ -143,18 +201,14 @@ func count(n int, what string) string {
 }
 
 func diagram(args []string, out io.Writer) error {
-	rest, err := parse(flag.NewFlagSet("diagram", flag.ContinueOnError), args, 2)
+	p, err := program(first(args, "."))
 	if err != nil {
 		return err
 	}
-	p, err := program(first(rest, "."))
-	if err != nil {
-		return err
-	}
-	if len(rest) == 2 {
-		w := p.Set.Workflows[rest[1]]
+	if len(args) == 2 {
+		w := p.Set.Workflows[args[1]]
 		if w == nil {
-			return fmt.Errorf("unknown workflow %q", rest[1])
+			return fmt.Errorf("unknown workflow %q", args[1])
 		}
 		fmt.Fprint(out, workflow.Diagram(w))
 		return nil
@@ -170,36 +224,25 @@ func diagram(args []string, out io.Writer) error {
 	return nil
 }
 
-func simulate(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("simulate", flag.ContinueOnError)
-	file := fs.String("case", "", "case file")
-	dir := fs.String("dir", ".", "directory with workflows/ and agents/")
-	verbose := fs.Bool("verbose", false, "show prompts and texts")
-	rest, err := parse(fs, args, 1)
+func simulate(name, file, dir string, verbose bool, out io.Writer) error {
+	p, err := program(dir)
 	if err != nil {
 		return err
 	}
-	if len(rest) != 1 || *file == "" {
-		return errUsage
-	}
-	p, err := program(*dir)
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(*file)
-	if err != nil {
-		return err
-	}
-	c, problems := workflow.ParseCase(*file, data)
+	c, problems := workflow.ParseCase(file, data)
 	if workflow.HasErrors(problems) {
 		return errors.New(strings.TrimSuffix(lines(problems), "\n"))
 	}
-	trace, err := p.Simulate(rest[0], c)
+	trace, err := p.Simulate(name, c)
 	if err != nil {
-		return fmt.Errorf("%s: %w", *file, err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
 	for _, s := range trace.Steps {
-		printStep(out, s, *verbose)
+		printStep(out, s, verbose)
 	}
 	fmt.Fprintln(out, "Outcome: "+trace.Outcome)
 	if trace.Reason != "" {

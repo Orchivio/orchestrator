@@ -109,3 +109,40 @@ func TestUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletion(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
+		if code, out, errOut := exec(t, "completion", shell); code != 0 || !strings.Contains(out, "orchivio") {
+			t.Errorf("%s: code %d, %s", shell, code, errOut)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"work"}, "workflow\t"},
+		{[]string{"workflow", "ch"}, "check\t"},
+		{[]string{"workflow", "simulate", "--dir", examples, "build"}, "build\nbuild-dependency\n:4\n"},
+		{[]string{"workflow", "simulate", "--dir", examples, "main", ""}, "--case\t"},
+		{[]string{"workflow", "simulate", "--dir", "nope", ""}, "--case\t"},
+		{[]string{"workflow", "simulate", "--"}, "--case\t"},
+		{[]string{"workflow", "simulate", "--case", ""}, "yaml\nyml\n:8\n"},
+		{[]string{"workflow", "simulate", "--dir", ""}, ":16\n"},
+		{[]string{"workflow", "check", ""}, ":16\n"},
+		{[]string{"workflow", "diagram", ""}, ":16\n"},
+		{[]string{"workflow", "diagram", examples, "ma"}, "main\n:4\n"},
+	} {
+		if _, out, _ := exec(t, append([]string{"__complete"}, c.args...)...); !strings.HasPrefix(out, c.want) {
+			t.Errorf("%q: got %q, want %q", c.args, out, c.want)
+		}
+	}
+}
+
+func TestVersionAndHelp(t *testing.T) {
+	if code, out, _ := exec(t, "--version"); code != 0 || out != "orchivio version dev\n" {
+		t.Errorf("code %d, %q", code, out)
+	}
+	if code, out, _ := exec(t, "workflow", "--help"); code != 0 || !strings.Contains(out, "simulate") {
+		t.Errorf("code %d, %q", code, out)
+	}
+}
