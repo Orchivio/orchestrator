@@ -1,8 +1,6 @@
 module github.com/orchivio/orchestrator
 
-go 1.26.3
-
-toolchain go1.27.5
+go 1.27.5
 
 require (
 	cel.dev/cel-go v0.33.5

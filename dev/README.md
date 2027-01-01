@@ -13,7 +13,7 @@ go test -tags e2e ./internal/e2e/
 ## Voraussetzungen
 
 - Podman mit `podman compose`, die Podman-Machine läuft (`podman machine start`)
-- Go 1.26 nur für die Tests
+- Go 1.27 nur für die Tests
 - `gh` (GitHub CLI) optional, nützlich zum Prüfen der Pull Requests
 - Ein Test-Repo, z. B. `soemii/orchivio-playground`, mit mindestens einem Commit auf `main`
 
