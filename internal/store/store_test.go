@@ -105,14 +105,12 @@ func TestLeaseSkipsLockedAndExpired(t *testing.T) {
 	got := make([]*router.Run, 2)
 	var wg sync.WaitGroup
 	for i, w := range []string{"w1", "w2"} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			var err error
 			if got[i], err = s.LeaseNext(ctx, w, until); err != nil {
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got[0] == nil || got[1] == nil || got[0].ID == got[1].ID {

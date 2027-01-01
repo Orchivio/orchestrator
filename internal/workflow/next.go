@@ -3,6 +3,7 @@ package workflow
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -193,8 +194,6 @@ func (p *Program) InputFor(workflow, stage string, given map[string]any) map[str
 			out[k] = ""
 		}
 	}
-	for k, v := range given {
-		out[k] = v
-	}
+	maps.Copy(out, given)
 	return out
 }

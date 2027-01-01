@@ -375,8 +375,7 @@ func TestRejectedHookRunsDetachedWithDeadline(t *testing.T) {
 		_, ok := ctx.Deadline()
 		bounded <- ok && ctx.Err() == nil
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	_, _ = reg.Tracker().GetTicket(ctx, "acme", "ORC-1")
 

@@ -89,8 +89,7 @@ func (a *adminAPI) getRun(w http.ResponseWriter, r *http.Request) {
 
 // failRuns answers invalid query parameters with 400 (the list has no body to be unprocessable).
 func (a *adminAPI) failRuns(w http.ResponseWriter, err error) {
-	var ve *admin.ValidationError
-	if errors.As(err, &ve) {
+	if ve, ok := errors.AsType[*admin.ValidationError](err); ok {
 		writeProblemFields(w, http.StatusBadRequest, "Bad Request", "A query parameter is invalid.", ve.Fields)
 		return
 	}

@@ -116,7 +116,7 @@ func TestDiagramIDsAreUnique(t *testing.T) {
 	w := mustParse(t, onAssigned+"  a: "+fmt.Sprintf(branch, "left")+"  a_left: "+fmt.Sprintf(branch, "x")+"  a_left_x: { next: [{ else: end }] }\n  b: "+
 		fmt.Sprintf(branch, "c_d")+"  b_c: "+fmt.Sprintf(branch, "d"))
 	seen := map[string]bool{}
-	for _, line := range strings.Split(Diagram(w), "\n") {
+	for line := range strings.SplitSeq(Diagram(w), "\n") {
 		line = strings.TrimPrefix(strings.TrimSpace(line), "subgraph ")
 		if strings.Contains(line, "-->") || strings.Contains(line, "-.->") || !strings.Contains(line, `"`) {
 			continue

@@ -154,8 +154,7 @@ func TestIngestContinuesAfterHandlerError(t *testing.T) {
 	t.Cleanup(reg.Close)
 
 	got := make(chan string, 3)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go run(ctx, cfg, reg, func(_ context.Context, _ string, ev *pluginv1.TrackerEvent) error {
 		got <- ev.GetExternalId()
 		return errors.New("boom")

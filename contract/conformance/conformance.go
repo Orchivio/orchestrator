@@ -124,10 +124,8 @@ func (c *collector) add(check, format string, args ...any) {
 
 func (c *collector) expectCode(check string, err error, want ...codes.Code) {
 	got := status.Code(err)
-	for _, code := range want {
-		if got == code {
-			return
-		}
+	if slices.Contains(want, got) {
+		return
 	}
 	c.add(check, "got code %s (err=%v), want one of %v", got, err, want)
 }
