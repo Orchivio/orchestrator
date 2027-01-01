@@ -1,0 +1,17 @@
+# The first plan is rejected, the second one approved by moving the ticket.
+event: { type: ticket.assigned }
+groups: [developers]
+ticket: { ref: PROJ-2, title: Dark mode, status: Ready for Dev, labels: [frontend] }
+results:
+  feature/triage: { size: large, risk: low }
+  feature/plan:
+    - { plan: Plan A }
+    - { plan: Plan B }
+  feature/build/implement: { changedFiles: [a.css] }
+  feature/build/test: { passed: true }
+  feature/build/reviews: { quality: { passed: true }, security: { passed: true } }
+events:
+  feature/approval:
+    - { type: ticket.commented, command: approve, groups: [developers] }
+    - { type: ticket.commented, command: reject, text: too big, groups: [leads] }
+    - { type: ticket.status_changed, to: Approved, groups: [leads] }

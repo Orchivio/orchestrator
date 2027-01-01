@@ -1,0 +1,10 @@
+# A bug whose first fix breaks the tests.
+event: { type: ticket.status_changed, from: Backlog, to: Ready for Dev }
+groups: [developers]
+ticket: { ref: PROJ-1, title: Login fails, labels: [bug, backend] }
+results:
+  bug/implement: { text: ok, changedFiles: [a.go] }
+  bug/test:
+    - { exitCode: 1, passed: false, output: NullPointerException }
+    - { exitCode: 0, passed: true }
+  bug/reviews: { quality: { passed: true }, security: { passed: true } }

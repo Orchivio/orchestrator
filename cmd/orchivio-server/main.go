@@ -47,6 +47,8 @@ const (
 	defaultSecretKeyRef  = "env://ORCHIVIO_SECRET_KEY"
 )
 
+var version = "dev" // set by the build, the same for tool and server
+
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	slog.SetDefault(log)
@@ -138,7 +140,7 @@ func run(parent context.Context, log *slog.Logger) error {
 	go func() { defer background.Done(); refreshConnections(ctx, svc, log) }()
 	go func() { errc <- gs.Serve(lis) }()
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("server started", "grpc", grpcAddr, "http", httpAddr)
+	log.Info("server started", "version", version, "grpc", grpcAddr, "http", httpAddr)
 
 	select {
 	case err = <-errc:
@@ -274,11 +276,14 @@ func runCommand(ctx context.Context, args []string, out io.Writer, log *slog.Log
 	return err
 }
 
-// newMux serves the admin API, the OAuth callback and the webhooks, whose
-// events go to rt like stream events; everything else is 404.
+// newMux serves the admin API, the OAuth callback, version and schemas, and the
+// webhooks, whose events go to rt like stream events; everything else is 404.
 func newMux(svc *admin.Service, sandboxCatalog func() catalog.Snapshot, rt *router.Router, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/", httpapi.NewAdmin(svc, sandboxCatalog, log))
+	public := httpapi.NewPublic(version)
+	mux.Handle("GET /version", public)
+	mux.Handle("GET /schemas/", public)
 	mux.Handle("GET /oauth/callback/{adapter}", httpapi.NewCallback(svc, log))
 	mux.Handle("/hooks/", httpapi.NewHooks(svc, rt.Handle, rt.HandleReview, log))
 	return mux

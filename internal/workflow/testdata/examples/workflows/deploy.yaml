@@ -1,0 +1,22 @@
+# workflows/deploy.yaml
+apiVersion: orchivio/v1
+triggers:
+  - event: ticket.status_changed
+    if: event.from == "Ready for Deploy" && event.to == "Test"
+    allow: [release]
+start: merge
+stages:
+  merge:
+    action: pr.merge
+    next:
+      - if: result.merged
+        to: end
+      - else: back
+  back:
+    action: ticket.set_status
+    with: { status: Ready for Deploy }
+    next: [{ else: explain }]
+  explain:
+    action: ticket.comment
+    with: { text: "Merge nicht möglich: ${{ stages.merge.result.reason }}" }
+    next: [{ else: end }]

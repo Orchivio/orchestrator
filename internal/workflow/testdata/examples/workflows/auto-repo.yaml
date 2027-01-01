@@ -1,0 +1,25 @@
+# workflows/auto-repo.yaml
+apiVersion: orchivio/v1
+triggers:
+  - event: ticket.assigned
+    allow: [developers]
+start: triage
+stages:
+  triage:
+    agent: analyst
+    access: none
+    prompt: |
+      Welche Repos müssen für dieses Ticket geändert werden?
+      Bist du unsicher, gib eine leere Liste zurück.
+      Hinweis aus dem Ticket: ${{ input.feedback }}
+    result:
+      repos: { type: array, items: { type: repo } }
+    next:
+      - if: size(result.repos) == 0
+        to: ask
+      - else: build
+  build:
+    workflow: build
+    repos: ${{ stages.triage.result.repos }}
+    with: { task: "${{ ticket.description }}" }
+    next: [{ else: end }]

@@ -1,0 +1,49 @@
+# workflows/build.yaml
+apiVersion: orchivio/v1
+inputs:
+  task: { type: string }
+start: implement
+stages:
+  implement:
+    agent: developer
+    access: write
+    prompt: |
+      ${{ inputs.task }}
+      Rückmeldung aus der letzten Runde: ${{ input.feedback }}
+    next:
+      - if: size(result.changedFiles) == 0
+        to: fail
+      - else: test
+
+  test:
+    run:
+      image: java21-maven3
+      use: maven-verify
+    next:
+      - if: result.passed
+        to: reviews
+      - else: implement
+        with: { feedback: "${{ result.output }}" }
+        maxAttempts: 3
+        onExhausted: ask
+
+  reviews:
+    parallel:
+      quality: { agent: reviewer, check: true }
+      security: { agent: security-reviewer, check: true }
+    next:
+      - if: results.all(r, r.passed)
+        to: openPr
+      - else: implement
+        with: { feedback: "${{ results }}" }
+        maxAttempts: 3
+        onExhausted: ask
+
+  openPr:
+    action: pr.open
+    next: [{ else: report }]
+
+  report:
+    action: ticket.comment
+    with: { text: "PR: ${{ stages.openPr.result.urls }}" }
+    next: [{ else: end }]

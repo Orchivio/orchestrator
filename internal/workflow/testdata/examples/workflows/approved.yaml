@@ -1,0 +1,12 @@
+# workflows/approved.yaml
+apiVersion: orchivio/v1
+triggers:
+  - event: pr.approved
+    if: ticket != null && ticket.status == "Code Review" && event.allApproved
+    allow: anyone
+start: move
+stages:
+  move:
+    action: ticket.set_status
+    with: { status: Ready for Deploy }
+    next: [{ else: end }]

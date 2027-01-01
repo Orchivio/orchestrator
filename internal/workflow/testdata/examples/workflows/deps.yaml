@@ -1,0 +1,31 @@
+# workflows/deps.yaml
+apiVersion: orchivio/v1
+triggers:
+  - cron: "0 3 * * 1"
+    timezone: Europe/Berlin
+repos:
+  - repo: acme/api
+start: find
+stages:
+  find:
+    agent: developer
+    access: read
+    prompt: Finde veraltete Abhängigkeiten, die sich ohne Umbau aktualisieren lassen.
+    result:
+      updates:
+        type: array
+        items: { name: { type: string }, version: { type: string } }
+    next:
+      - if: size(result.updates) == 0
+        to: end
+      - else: update
+
+  update:
+    forEach: result.updates
+    as: dep
+    key: dep.name
+    maxItems: 20
+    maxParallel: 3
+    workflow: build-dependency
+    with: { name: "${{ dep.name }}", version: "${{ dep.version }}" }
+    next: [{ else: end }]

@@ -1,0 +1,4 @@
+apiVersion: orchivio/v1
+model: opus
+access: read
+instructions: Du analysierst Tickets und planst Änderungen.

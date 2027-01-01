@@ -1,0 +1,10 @@
+apiVersion: orchivio/v1
+description: Prüft Änderungen auf Sicherheitslücken
+model: opus
+access: read
+skills: [security-check]
+mcp:
+  sonar: { tools: [search_issues, get_rule] }
+instructions: |
+  Du prüfst Änderungen auf Sicherheitslücken.
+  Melde nur Funde, die du im Code belegen kannst.

@@ -294,6 +294,43 @@ Alle Webhooks gehen über den Orchestrator (`<public>` = `ORCHIVIO_PUBLIC_URL`, 
 - Webhook-URLs brauchen kein API-Token; berechtigt ist allein die Signatur bzw. das Secret. Jira Cloud ohne Secret-Feld schickt das Secret als `?token=…` in der URL.
 - Auf dem App-weiten Weg wird der `Authorization`-Header an den Adapter weitergereicht (Jira Cloud signiert dort). Reverse-Proxy und Zugriffs-Logs dürfen deshalb für `/hooks/` **weder Query-Strings noch den `Authorization`-Header protokollieren** (z. B. nginx: eigenes `log_format` mit `$uri` statt `$request` für `location /hooks/`).
 
+## Workflow-Dateien prüfen
+
+`orchivio` prüft Workflow-Dateien ohne Server und führt nichts aus. Ausgeführt werden Workflows noch nicht. `<dir>` enthält `workflows/`, `agents/` und bei Bedarf `skills/`, Beispiele liegen in `internal/workflow/testdata/`.
+
+```sh
+go run ./cmd/orchivio workflow check <dir>            # Fehler mit Datei und Zeile
+go run ./cmd/orchivio workflow diagram <dir> <name>   # Mermaid-Diagramm
+go run ./cmd/orchivio workflow simulate <name> --case <datei> --dir <dir> [--verbose]
+```
+
+Ohne Go, mit dem eigenen Image der CLI:
+
+```sh
+docker run --rm -v "$PWD:/w:ro" ghcr.io/orchivio/cli:main orchivio workflow check /w
+```
+
+In GitLab CI (`check` endet bei Fehlern mit Exit-Code 1):
+
+```yaml
+workflows:
+  image: ghcr.io/orchivio/cli:main
+  variables: { ORCHIVIO_URL: "https://orchivio.example.com" }   # optional, siehe unten
+  script: orchivio workflow check .
+```
+
+Damit der Editor Felder vorschlägt (VS Code mit der YAML-Erweiterung von Red Hat, IntelliJ), das Schema in der ersten Zeile der Datei nennen. Der Orchestrator liefert es ohne Anmeldung aus, für Agents als `agent.schema.json`:
+
+```yaml
+# yaml-language-server: $schema=http://localhost:8088/schemas/workflow.schema.json
+```
+
+Ohne Server geht dieselbe Datei von GitHub (`https://raw.githubusercontent.com/Orchivio/orchestrator/main/internal/workflow/schema/workflow.schema.json`, statt `main` auch ein Tag) oder aus `orchivio workflow schema workflow`.
+
+Die CLI vergleicht vor jedem Befehl ihre Version mit der des Servers (`GET /version`). Dessen Adresse steht in `ORCHIVIO_URL` oder `--server`. Bei verschiedenen Versionen bricht sie mit Exit-Code 1 ab; ohne Adresse oder Antwort gibt sie einen Hinweis auf stderr aus und läuft weiter. Images von `main` tragen den Commit als Version, `go run` und lokale Builds `dev`. Ein mit `go run` gestarteter Befehl passt deshalb nicht zu einem veröffentlichten Server: dann `ORCHIVIO_URL` weglassen.
+
+Tab-Completion für bash, zsh, fish und PowerShell, auch für Workflow-Namen: `orchivio completion <shell> --help` zeigt die Einrichtung. In zsh reicht `source <(orchivio completion zsh)` in der `~/.zshrc`, nach `compinit`.
+
 ## Bauen und Veröffentlichen
 
 Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
@@ -301,6 +338,7 @@ Jedes Repo baut in GitHub Actions (`.github/workflows/ci.yml`), trunk-based:
 - Pull Request: Format, `go vet`, Tests (im Orchestrator auch der Ende-zu-Ende-Test).
 - Push auf `main`: zusätzlich Images für amd64 und arm64 nach `ghcr.io/orchivio/<repo>` mit den Tags `main` und `sha-<commit>`.
 - Tag `vX.Y.Z`: Images `X.Y.Z`, `X.Y` und `latest`.
+- Der Orchestrator baut aus demselben Commit zwei Images: `orchestrator` (Server) und `cli` (Kommandozeile). Ein Tag `vX.Y.Z` legt zusätzlich die CLI für Linux und macOS als Download in das GitHub-Release.
 - Contract: Tag `contract/vX.Y.Z` im Orchestrator-Repo veröffentlicht das Go-Modul `github.com/orchivio/orchestrator/contract`; Dependabot schlägt das Update in den anderen Repos vor. Lokal überschreibt `go.work` die Version, so dass Änderungen am Contract sofort überall greifen.
 
 ## Logs und Runs

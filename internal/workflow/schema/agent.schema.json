@@ -1,0 +1,76 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Orchivio agent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "instructions"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "orchivio/v1"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the agent is for, for people."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Model, default is the one of the project."
+    },
+    "access": {
+      "enum": [
+        "none",
+        "read",
+        "write"
+      ],
+      "description": "The most a workflow may allow this agent to do with the code. write includes read. Stages without access use this value."
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Folder below skills/ with a SKILL.md."
+      },
+      "description": "Skills the agent gets."
+    },
+    "mcp": {
+      "type": "object",
+      "description": "MCP servers by the name they have in the project.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tools"
+        ],
+        "properties": {
+          "tools": {
+            "description": "Tools the agent may use, or all.",
+            "anyOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    "instructions": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Standing instructions, the task comes from the workflow."
+    }
+  }
+}

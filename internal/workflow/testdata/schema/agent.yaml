@@ -1,0 +1,11 @@
+# Uses every field of the format; it only has to parse.
+apiVersion: orchivio/v1
+description: Reviews changes
+model: opus
+access: read
+skills: [security-check]
+mcp:
+  sonar: { tools: [search_issues] }
+  docs: { tools: all }
+instructions: |
+  Review.
