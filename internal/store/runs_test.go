@@ -32,7 +32,7 @@ func TestListProjectRunsKeysetPagesAreStable(t *testing.T) {
 	}
 	var seen []uuid.UUID
 	var after *admin.RunCursor
-	for page := 0; page < 3; page++ {
+	for range 3 {
 		got, err := s.ListProjectRuns(ctx, c.Tenant, project, admin.RunFilter{}, after, 2)
 		if err != nil {
 			t.Fatal(err)

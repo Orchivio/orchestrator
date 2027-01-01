@@ -297,7 +297,7 @@ func (s *Store) ListTokens(ctx context.Context) ([]admin.Token, error) {
 }
 
 func (s *Store) RevokeToken(ctx context.Context, id uuid.UUID) error {
-	n, err := s.q.RevokeToken(ctx, db.RevokeTokenParams{ID: id, RevokedAt: ptr(s.now())})
+	n, err := s.q.RevokeToken(ctx, db.RevokeTokenParams{ID: id, RevokedAt: new(s.now())})
 	if err != nil {
 		return err
 	}
@@ -320,8 +320,6 @@ func (s *Store) CountTokens(ctx context.Context) (int, error) {
 	return int(n), err
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func toToken(t db.Token) admin.Token {
 	tok := admin.Token{ID: t.ID, Name: t.Name, Prefix: t.Prefix, Scope: t.Scope, Role: t.Role,
 		CreatedAt: t.CreatedAt.UTC(), ExpiresAt: t.ExpiresAt.UTC()}
@@ -329,7 +327,7 @@ func toToken(t db.Token) admin.Token {
 		tok.TenantSlug = t.TenantSlug.String
 	}
 	if t.RevokedAt != nil {
-		tok.RevokedAt = ptr(t.RevokedAt.UTC())
+		tok.RevokedAt = new(t.RevokedAt.UTC())
 	}
 	return tok
 }

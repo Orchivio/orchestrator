@@ -663,7 +663,7 @@ func (p *parser) edge(n *yaml.Node) Edge {
 }
 
 func (p *parser) waitEdge(n *yaml.Node) WaitEdge {
-	e := WaitEdge{Edge: Edge{Line: n.Line}}
+	e := WaitEdge{Line: n.Line}
 	hs := p.edgeHandlers(&e.Edge)
 	hs["event"] = func(n *yaml.Node) { e.Event = p.text(n) }
 	hs["allow"] = func(n *yaml.Node) { e.Allow = p.allow(n) }

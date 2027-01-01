@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Two images from one build: --target cli, and the server as the default.
 # Cross-compiles on the build platform; no emulation needed for multi-arch.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 WORKDIR /src

@@ -115,8 +115,7 @@ func (l *Loader) fetch(ctx context.Context) ([]byte, error) {
 	}
 	resp, err := l.client.Do(req)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err // drop the request URL (may carry a query)
 		}
 		return nil, fmt.Errorf("catalog fetch %s: %w", l.logURL, err)

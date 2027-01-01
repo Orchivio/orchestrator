@@ -8,7 +8,7 @@ import (
 // ParseAdapters parses "name=host:port,name=host:port" into name -> address.
 func ParseAdapters(spec string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, entry := range strings.Split(spec, ",") {
+	for entry := range strings.SplitSeq(spec, ",") {
 		name, addr, ok := strings.Cut(entry, "=")
 		if !ok || name == "" || addr == "" {
 			return nil, fmt.Errorf("adapter entry %q: want name=host:port", entry)

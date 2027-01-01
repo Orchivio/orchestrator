@@ -50,7 +50,7 @@ func checkScopes(s *Set, w *Workflow, ticketAtStart bool) (*compiled, []Problem)
 }
 
 func checkScopesFrom(s *Set, w *Workflow, start scopeStart) (*compiled, []Problem) {
-	c := &scopeChecker{checker: checker{set: s, w: w}, scopeStart: start, inputs: object(w.Inputs),
+	c := &scopeChecker{set: s, w: w, scopeStart: start, inputs: object(w.Inputs),
 		out: &compiled{exprs: map[*Text]*Expr{}, templates: map[*Text]*Template{}}}
 	c.triggers()
 	for i := range w.Repos {
