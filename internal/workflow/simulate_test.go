@@ -173,10 +173,10 @@ func TestSimulateForEach(t *testing.T) {
 	p := exampleProgram(t)
 	tr := simulate(t, p, "deps", doc("a", "b"))
 	got := strings.Join(paths(tr), " ")
-	if tr.Outcome != "end" || !strings.Contains(got, "update[a]/openPr") || !strings.Contains(got, "update[b]/test") || strings.Contains(got, "update[b]/openPr") {
+	if tr.Outcome != "ask" || !strings.Contains(got, "update[a]/openPr") || !strings.Contains(got, "update[b]/test") || strings.Contains(got, "update[b]/openPr") {
 		t.Errorf("outcome %s (%s), %s", tr.Outcome, tr.Reason, got)
 	}
-	if last := tr.Steps[len(tr.Steps)-2]; last.Path != "update[b]" || !strings.Contains(last.Note, "ask") {
+	if last := tr.Steps[len(tr.Steps)-1]; last.Path != "update[b]" || !strings.Contains(last.Note, "ask") {
 		t.Errorf("entry b = %+v", last)
 	}
 	if tr := simulate(t, p, "deps", doc()); tr.Outcome != "end" || len(tr.Steps) != 1 {

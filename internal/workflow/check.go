@@ -216,6 +216,9 @@ func (c *checker) parallel(st *Stage) {
 			continue
 		}
 		c.agent(b.Agent)
+		if s := b.Agent.Result[branchName]; s != nil {
+			c.errorf(s.Line, "result field %q is reserved in parallel branches", branchName)
+		}
 		if b.Agent.Access.Value == AccessWrite {
 			c.errorf(b.Line, "parallel branch %q must not write", b.Name)
 		}

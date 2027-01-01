@@ -298,7 +298,7 @@ func (s *simulation) parallel(w *Workflow, st *Stage, path string, sc Scope) (an
 	results := []any{}
 	for _, b := range st.Parallel {
 		r := v.(map[string]any)[b.Name].(map[string]any)
-		r["name"] = b.Name
+		r[branchName] = b.Name
 		results = append(results, r)
 	}
 	return results, nil
@@ -334,6 +334,7 @@ func (s *simulation) forEach(w *Workflow, call *WorkflowStep, path string, sc Sc
 	if !ok {
 		return nil, failf("%s: forEach: want a list, got %v", path, v)
 	}
+	var open *stop // an entry still waits for a person, so the caller does too
 	results, seen := []any{}, map[string]bool{}
 	for i, item := range list {
 		vars := sc.vars()
@@ -360,12 +361,18 @@ func (s *simulation) forEach(w *Workflow, call *WorkflowStep, path string, sc Sc
 		var st *stop
 		if errors.As(err, &st) && s.stages <= maxStages && s.agents <= maxAgentStarts {
 			s.note(entry, "%s: %s", st.outcome, st.reason) // the other entries go on
+			if open == nil && st.outcome != TargetFail {
+				open = st
+			}
 		} else if err != nil {
 			return nil, err
 		} else {
 			s.note(entry, "%s", TargetEnd)
 		}
 		results = append(results, result)
+	}
+	if open != nil {
+		return nil, open
 	}
 	return results, nil
 }
@@ -466,6 +473,11 @@ func (s *simulation) checkPaths(w *Workflow) error {
 	for _, path := range sortedKeys(s.c.Events) {
 		if st := s.find(w, path); st == nil || st.Wait == nil {
 			return fmt.Errorf("events: %q does not wait for events", path)
+		}
+		for _, e := range s.c.Events[path] {
+			if events[e.Type].HasTicket && s.c.Ticket == nil {
+				return fmt.Errorf("events: %q: %s needs a ticket in the case", path, e.Type)
+			}
 		}
 	}
 	return nil

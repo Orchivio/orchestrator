@@ -90,8 +90,9 @@ func (d *diagram) stage(st *Stage) {
 		d.node("  ", id, `[["`, `"]]`, lines...)
 	case st.Parallel != nil:
 		fmt.Fprintf(&d.nodes, "  subgraph %s[\"%s\"]\n", id, label(st.Name))
-		for _, b := range st.Parallel {
-			d.worker("    ", id+"_"+b.Name, b.Name, b.Agent, b.Run)
+		for i, b := range st.Parallel {
+			// The number keeps branch b of stage a apart from a stage a_b.
+			d.worker("    ", fmt.Sprintf("b%d_%s", i, st.Name), b.Name, b.Agent, b.Run)
 		}
 		d.nodes.WriteString("  end\n")
 	case st.Wait != nil:
@@ -138,7 +139,10 @@ func shortDuration(t time.Duration) string {
 	if t%day == 0 {
 		return fmt.Sprintf("%dd", t/day)
 	}
-	s := strings.TrimSuffix(t.String(), "0s")
+	s := t.String() // like 1h0m0s
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
 	if strings.HasSuffix(s, "h0m") {
 		s = strings.TrimSuffix(s, "0m")
 	}

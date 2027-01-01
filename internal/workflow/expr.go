@@ -117,6 +117,10 @@ func (e *Env) Compile(src string) (*Expr, error) {
 			first := iss.Errors()[0]
 			return nil, &ExprError{line + max(first.Location.Line()-1, 0), first.Message}
 		}
+		part := exprPart{ast: ast}
+		if name, at := part.hiddenName(); name != "" {
+			return nil, &ExprError{line + max(at-1, 0), fmt.Sprintf("name %q is taken", name)}
+		}
 		prog, err := e.cel.Program(ast, cel.CostLimit(costLimit))
 		if err != nil {
 			return nil, &ExprError{line, err.Error()}
@@ -244,6 +248,18 @@ func (p exprPart) missingPath(vars map[string]any) string {
 		}
 	})
 	return found
+}
+
+// hiddenName finds a loop variable named like a built-in one and its line.
+// Everything that looks for built-in names relies on there being none.
+func (p exprPart) hiddenName() (name string, line int) {
+	p.visit(func(e celast.Expr) {
+		if e.Kind() == celast.ComprehensionKind && slices.Contains(scopeNames, e.AsComprehension().IterVar()) {
+			name = e.AsComprehension().IterVar()
+			line = p.ast.NativeRep().SourceInfo().GetStartLocation(e.ID()).Line()
+		}
+	})
+	return name, line
 }
 
 func (p exprPart) visit(f func(celast.Expr)) {

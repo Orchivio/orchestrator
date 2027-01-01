@@ -87,8 +87,8 @@ func callNeedsTicket(e celast.Expr) bool {
 	if e.AsCall().FunctionName() == operators.Conditional {
 		cond := args[0]
 		return needsTicket(cond) ||
-			!trueNeedsTicket(cond) && needsTicket(args[2]) && !falseNeedsTicket(cond) ||
-			!trueNeedsTicket(cond) && needsTicket(args[1])
+			!trueNeedsTicket(cond) && needsTicket(args[1]) ||
+			!falseNeedsTicket(cond) && needsTicket(args[2])
 	}
 	return e.AsCall().IsMemberFunction() && needsTicket(e.AsCall().Target()) || slices.ContainsFunc(args, needsTicket)
 }

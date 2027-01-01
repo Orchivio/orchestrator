@@ -2,8 +2,8 @@ flowchart TD
   s_implement["implement<br/>agent: developer"]
   s_test[["test<br/>run: maven-verify"]]
   subgraph s_reviews["reviews"]
-    s_reviews_quality["quality<br/>agent: reviewer"]
-    s_reviews_security["security<br/>agent: security-reviewer"]
+    b0_reviews["quality<br/>agent: reviewer"]
+    b1_reviews["security<br/>agent: security-reviewer"]
   end
   s_openPr[/"openPr<br/>pr.open"/]
   s_report[/"report<br/>ticket.comment"/]

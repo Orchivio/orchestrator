@@ -546,6 +546,9 @@ func (b Branch) resultSchema() *Schema {
 	return runResult
 }
 
+// branchName is the result field that tells the branches apart.
+const branchName = "name"
+
 // branchSchema keeps the fields all branches share.
 func branchSchema(branches []Branch) *Schema {
 	fields := maps.Clone(branches[0].resultSchema().Fields)
@@ -555,7 +558,7 @@ func branchSchema(branches []Branch) *Schema {
 			return other[name] == nil || signature(other[name]) != signature(s)
 		})
 	}
-	fields["name"] = kind("string")
+	fields[branchName] = kind("string")
 	return object(fields)
 }
 
